@@ -74,7 +74,7 @@
 | Preemptive scheduling | 527,038 | 380,932 | 1.38 ✅|
 | Interrupt processing | 1,784,401 | 1,218,988 | 1.46 ✅|
 | Interrupt preemption | 406,205 | 301,985 | 1.35 ✅|
-| Message processing | 876,547 | 707,410 | 1.24 ✅|
+| Message processing | 861,439 | 707,410 | 1.22 ✅|
 | Synchronization (semaphore) | 2,039,315 | 1,218,996 | 1.67 ✅|
 
 **RTOS-Benchmark**: latency of one operation, ns, lower is better

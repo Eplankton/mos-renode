@@ -82,7 +82,7 @@ The last column is the same with assertions on (`--assert`).
 | Preemptive scheduling | 527,038 | 380,932 | 1.38 | 1.49 |
 | Interrupt processing | 1,784,401 | 1,218,988 | 1.46 | 1.91 |
 | Interrupt preemption | 406,205 | 301,985 | 1.35 | 1.47 |
-| Message processing | 876,547 | 707,410 | 1.24 | 1.44 |
+| Message processing | 861,439 | 707,410 | 1.22 | 1.42 |
 | Synchronization | 2,039,315 | 1,218,996 | 1.67 | 2.10 |
 | Memory allocation | 5,551,469 | 16,659,449 | n/a | n/a |
 
@@ -94,7 +94,7 @@ is 100 ns)
 | Semaphore take (context switch) | 900 | 4,100 | 4.56 | 4.80 |
 | Semaphore give (context switch) | 1,400 | 2,300 | 1.64 | 1.93 |
 | Semaphore take (no context switch) | 300 | 500 | 1.67 | 2.33 |
-| Semaphore give (no context switch) | 500 | 700 | 1.40 | 2.25 |
+| Semaphore give (no context switch) | 400 | 700 | 1.75 | 1.80 |
 | Mutex lock (no owner) | 300 | 800 | 2.67 | 2.50 |
 | Mutex unlock (no waiters) | 900 | 1,000 | 1.11 | 1.44 |
 | Mutex recursive lock | 300 | 300 | 1.00 | 1.00 |

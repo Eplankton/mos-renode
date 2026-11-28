@@ -96,10 +96,11 @@ MOS_RTOS_BENCHMARK=ON MOS_RB_ITERATIONS=10000 ./build.sh stm32f4-disco
 - **No deferred cleanup**: MOS can terminate a task immediately, so
   `bench_collect_resources()` is the weak no-op from `bench_utils.c`.
 - **Timing**: the port prefers the Cortex-M DWT `CYCCNT` counter and falls
-  back to a free-running 32-bit TIM2. Renode models a DWT on STM32H7 (at
-  250 MHz) but not on STM32F4, where the fallback TIM2 is modeled at 10 MHz.
-  Because both rates differ from `SystemCoreClock`, `run.sh` passes the
-  emulator's rate through `--timer-hz`, i.e. `MOS_RB_TIMER_HZ`. Leave
+  back to a free-running 32-bit TIM2. Renode models a DWT on STM32H7 but not
+  on STM32F4, where the fallback TIM2 is modeled at 10 MHz. Since Renode
+  1.17.1 the H7 DWT runs at the core clock (`SystemCoreClock`, 64 MHz here;
+  1.17.0 fixed it at 250 MHz). `run.sh` passes each board's rate through
+  `--timer-hz`, i.e. `MOS_RB_TIMER_HZ`: 10 MHz on F4, `0` on H7. Leave
   `MOS_RB_TIMER_HZ=0` on real hardware so the port uses `SystemCoreClock`.
 - **Two clocks**: the timing counter (DWT/TIM2, `MOS_RB_TIMER_HZ`) and
   SysTick (`SystemCoreClock`; the Renode scripts set `sysbus.nvic Frequency`
@@ -133,7 +134,8 @@ MOS_RTOS_BENCHMARK=ON MOS_RB_ITERATIONS=10000 ./build.sh stm32f4-disco
 Renode 1.17.0, `-Os`, 1000 iterations, default `PP` (preemptive priority) policy. Values are
 average latency in nanoseconds, converted with the clock the Renode model
 actually drives (`--timer-hz`: 10 MHz TIM2 on STM32F4, 250 MHz DWT on
-STM32H7).
+STM32H7 in Renode 1.17.0; 1.17.1 runs the DWT at the 64 MHz core clock and
+gives the same values).
 
 | Operation | STM32F4 (ns) | STM32H747 (ns) |
 |---|---:|---:|
@@ -167,7 +169,8 @@ baseline for MOS on Renode, not as hardware latency.
   on H7 (31 ns). Real Cortex-M4/M7 entry latency is on the order of 12–20
   cycles plus flash wait states; measure on hardware.
 - **Resolution floor.** The fallback TIM2 is modeled at 10 MHz on STM32F4
-  (100 ns per tick) and the DWT at 250 MHz on STM32H7 (3.9 ns per tick). The
+  (100 ns per tick) and the DWT at the 64 MHz core clock on STM32H7 (15.6 ns
+  per tick; 3.9 ns at the 250 MHz of Renode 1.17.0). The
   shortest operations (mutex lock, recursive unlock, malloc/free) sit within
   one or two ticks of zero and should be read as "≤ 2 ticks", not as precise
   values.
@@ -179,13 +182,13 @@ baseline for MOS on Renode, not as hardware latency.
   allocator (MOS has no general-purpose heap). Do not compare it with
   FreeRTOS/Zephyr heap numbers.
 - **Wrong-clock trap.** `bench_timing_cycles_to_ns()` must divide by the clock
-  that actually drives the timer. Renode's STM32F4 TIM2 runs at 10 MHz and the
-  STM32H7 DWT at 250 MHz even though the firmware's `SystemCoreClock` is
-  16/64 MHz. Dividing by `SystemCoreClock` inflates STM32H7 numbers by 3.9x
-  and shrinks STM32F4 numbers by 1.6x, which makes the H7 look ~6.5x slower
-  than the F4 for identical code. The runner passes the correct rate through
-  `--timer-hz` / `MOS_RB_TIMER_HZ`; keep `MOS_RB_TIMER_HZ=0` (the default) on
-  real hardware.
+  that actually drives the timer. Renode's STM32F4 TIM2 runs at 10 MHz although
+  the firmware's `SystemCoreClock` is 16 MHz; dividing by `SystemCoreClock`
+  would shrink F4 numbers by 1.6x. The STM32H7 DWT changed between Renode
+  versions: 1.17.0 fixed it at 250 MHz, 1.17.1 runs it at `SystemCoreClock`
+  (64 MHz). A stale 250 MHz setting on 1.17.1 shrinks every H7 number by 3.9x.
+  The runner passes the rate through `--timer-hz` / `MOS_RB_TIMER_HZ`
+  (`board.env`); keep `MOS_RB_TIMER_HZ=0` (the default) on real hardware.
 
 The full output includes min/max values and all mutex/semaphore variants; see
 `build/<board>/rtos_benchmark/rtos_benchmark.uart.log`.

@@ -94,9 +94,9 @@ set(MOS_TM_CYCLES 1 CACHE STRING "Thread-Metric reporting cycles (0 = forever)")
 set(MOS_RTOS_BENCHMARK OFF CACHE BOOL "Build the RTOS-Benchmark firmware")
 set(MOS_RB_ITERATIONS 1000 CACHE STRING "RTOS-Benchmark iterations per test")
 # Clock actually driving the benchmark timer. 0 means "use SystemCoreClock",
-# which is correct on real hardware. Renode models the STM32F4 TIM2 at 10 MHz
-# and the STM32H7 DWT at 250 MHz regardless of SystemCoreClock, so the
-# benchmark runner overrides this for emulation runs.
+# which is correct on real hardware and for the STM32H7 DWT in Renode >= 1.17.1
+# (it follows the core clock). Renode models the STM32F4 TIM2 at 10 MHz
+# regardless of SystemCoreClock, so the runner overrides this there.
 set(MOS_RB_TIMER_HZ 0 CACHE STRING "RTOS-Benchmark timer clock in Hz (0 = SystemCoreClock)")
 # Build the same benchmarks on FreeRTOS too (tm_freertos_*.elf,
 # rtos_benchmark_freertos.elf), for the MOS-vs-FreeRTOS comparison.
