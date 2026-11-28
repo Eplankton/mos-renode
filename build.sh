@@ -44,6 +44,7 @@ Usage:
 Environment (optional):
   MOS_SCHED_POLICY=RR|PP|RM|DM|EDF|COOP
   MOS_SCHED_DEMO=ON             build the periodic scheduling demo
+  MOS_ASYNC_DEMO=ON             build the async (coroutine) demo
   MOS_THREAD_METRIC=ON          build the Thread-Metric benchmark firmware
   MOS_TM_DURATION=5             Thread-Metric reporting interval (seconds)
   MOS_TM_CYCLES=1               reports before exit (0 = run forever)
@@ -85,6 +86,7 @@ build_board() {
         -DMOS_BOARD="$board" \
         -DMOS_SCHED_POLICY="${MOS_SCHED_POLICY:-}" \
         -DMOS_SCHED_DEMO="${MOS_SCHED_DEMO:-OFF}" \
+        -DMOS_ASYNC_DEMO="${MOS_ASYNC_DEMO:-OFF}" \
         -DMOS_THREAD_METRIC="${MOS_THREAD_METRIC:-OFF}" \
         -DMOS_TM_DURATION="${MOS_TM_DURATION:-5}" \
         -DMOS_TM_CYCLES="${MOS_TM_CYCLES:-1}" \

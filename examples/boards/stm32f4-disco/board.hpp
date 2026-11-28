@@ -8,7 +8,7 @@
 namespace MOS::Boards::STM32F4Disco
 {
 	using Stdio = Drivers::SyncUart<Drivers::Stm32Usart, MOS_CONF_SHELL_BUF_SIZE>;
-	using Hub   = Drivers::SyncUart<Drivers::Stm32Usart, 32>;
+	using Hub   = Drivers::AsyncUart<Drivers::Stm32Usart, 32>;
 
 	namespace Detail
 	{

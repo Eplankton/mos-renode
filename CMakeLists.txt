@@ -82,6 +82,7 @@ set(MOS_SCHED_POLICY "" CACHE STRING "Scheduler policy override: RR, PP, RM, DM,
 set_property(CACHE MOS_SCHED_POLICY PROPERTY STRINGS RR PP RM DM EDF COOP)
 
 set(MOS_SCHED_DEMO OFF CACHE BOOL "Build the periodic scheduling demo")
+set(MOS_ASYNC_DEMO OFF CACHE BOOL "Build the async (coroutine) demo")
 
 # Thread-Metric benchmark firmware (one ELF per test, see
 # benchmarks/thread_metric/README.md).
@@ -270,6 +271,8 @@ function(mos_setup_firmware target)
 
     if(MOS_SCHED_DEMO)
         target_compile_definitions(${target} PRIVATE MOS_SCHED_DEMO=1)
+    elseif(MOS_ASYNC_DEMO)
+        target_compile_definitions(${target} PRIVATE MOS_ASYNC_DEMO=1)
     endif()
 
     target_link_libraries(${target} PRIVATE mos::core)

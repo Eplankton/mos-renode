@@ -1,5 +1,5 @@
 # STM32H747I-DISCO (Cortex-M7): machine setup shared by debug.resc, multi_mach.resc,
-# emulation/selftest.sh and the benchmark runners. Expects $bin_path.
+# emulation/self_test.sh and the benchmark runners. Expects $bin_path.
 
 machine LoadPlatformDescription @platforms/boards/stm32h747-disco.repl
 machine LoadPlatformDescription $ORIGIN/add_on.repl

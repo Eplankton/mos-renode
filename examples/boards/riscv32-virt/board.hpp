@@ -12,7 +12,7 @@
 namespace MOS::Boards::RiscV32Virt
 {
 	using Stdio = Drivers::SyncUart<Drivers::Ns16550Uart, MOS_CONF_SHELL_BUF_SIZE>;
-	using Hub   = Drivers::SyncUart<Drivers::Ns16550Uart, 32>;
+	using Hub   = Drivers::AsyncUart<Drivers::Ns16550Uart, 32>;
 
 	namespace Detail
 	{

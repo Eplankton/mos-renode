@@ -3,8 +3,10 @@
 ```text
 examples/
 ├── common/           # shared by every board's example
-│   ├── kernel_tests.hpp   # kernel test battery (run by emulation/selftest.sh)
-│   └── sched_demo.hpp     # periodic scheduling demo (MOS_SCHED_DEMO=ON)
+│   ├── kernel_tests.hpp   # kernel test battery (run by emulation/self_test.sh)
+│   ├── async_tests.hpp    # async tests, end of the battery
+│   ├── sched_demo.hpp     # periodic scheduling demo (MOS_SCHED_DEMO=ON)
+│   └── async_demo.hpp     # coroutine demo (MOS_ASYNC_DEMO=ON)
 └── boards/<board>/   # one directory per board, see below
 ```
 
@@ -79,7 +81,7 @@ toolchain), so it only sets variables. `BOARD_DIR`, `STM32_DIR` and
 ## board.env
 
 Sourced by `emulation/renode.sh` for `build.sh`, `emulation/run.sh`,
-`emulation/selftest.sh` and the benchmark runners:
+`emulation/self_test.sh` and the benchmark runners:
 
 | Variable | Meaning |
 |---|---|
@@ -113,5 +115,5 @@ tasks wait for it).
    in `core/arch/cpu.hpp`).
 3. Optionally add VS Code launch/task entries.
 
-`./build.sh`, `./emulation/run.sh` and `./emulation/selftest.sh` pick it up
+`./build.sh`, `./emulation/run.sh` and `./emulation/self_test.sh` pick it up
 automatically.

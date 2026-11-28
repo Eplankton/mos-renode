@@ -49,7 +49,7 @@
 - ### Renode emulation
   - Install **[Renode](https://github.com/renode/renode?tab=readme-ov-file#installation)**
   - **Quick demo**: `./emulation/run.sh`, then pick a board and a mode
-  - **Self-test**: `./emulation/selftest.sh` (3 boards x 6 policies)
+  - **Self-test**: `./emulation/self_test.sh` (3 boards x 6 policies)
   - **Single machine**: `renode --console examples/boards/<board>/renode/debug.resc`
     - Shell: `TCP localhost:3333`
     - GDB: `localhost:1234`
@@ -57,7 +57,7 @@
   - Press `F5` in VS Code to debug
   - Details in [emulation/README.md](emulation/README.md)
 
-- ### EIDE (F4 only)
+- ### EIDE
   - Open the repository root to build the F4 example
   - Keep `.eide/eide.yml` in sync with the sources in `board.cmake`
 
@@ -158,35 +158,35 @@ One example per board, `examples/boards/<board>/main.cpp`:
 #include "common/kernel_tests.hpp"
 
 using namespace MOS;
+using namespace Kernel;
 namespace Board = Boards::STM32F4Disco;
 
 static void led_task()
 {
 	while (true) {
 		Board::led_toggle();
-		Kernel::Task::delay(500_ms);
+		Task::delay(500_ms);
 	}
 }
 
-// A named coroutine copies its parameters into the frame; a capturing lambda
-// coroutine only keeps a reference to its (temporary) closure.
-static Kernel::Async::Future_t<> m2m_tx(const char* msg)
-{
-	while (true) {
-		Board::hub().send_line(msg);
-		co_await Kernel::Async::delay(500_ms);
-	}
-}
-
-static void m2m_task()
+// Parameters and locals live in the coroutine frame
+static Async::Future_t<> m2m_tx(char id)
 {
 	char msg[]           = "Hej! I'm Mx";
-	msg[sizeof(msg) - 2] = Board::machine_id();
-
-	m2m_tx(msg);
+	msg[sizeof(msg) - 2] = id;
 
 	while (true) {
-		LOG("rx -> \"%s\"", Board::hub().buf.recv().as_str());
+		Board::hub().send_line(msg);
+		co_await Async::delay(500_ms);
+	}
+}
+
+// The hub's RX interrupt hands each line over through a channel
+static Async::Future_t<> m2m_rx()
+{
+	while (true) {
+		const auto line = co_await Board::hub().recv();
+		LOG("rx -> \"%s\"", line.as_str());
 	}
 }
 
@@ -194,15 +194,16 @@ int main()
 {
 	Board::init(); // clocks, GPIO, USART, SysTick
 
-	Kernel::Task::create(Shell::launch<Board::Stdio::max_size()>, &Board::stdio().buf, 0, "shell");
-	Kernel::Task::create(led_task, 1, "led");
-	Kernel::Task::create(m2m_task, 2, "m2m");
+	Task::create(Shell::launch<Board::Stdio::max_size()>, &Board::stdio().buf, 0, "shell");
+	Task::create(led_task, 1, "led");
+	Async::spawn(m2m_tx(Board::machine_id()));
+	Async::spawn(m2m_rx());
 
 	/* Test examples */
-	Kernel::Task::create(Test::MsgQueueTest<3>, 2, "msgq/test");
-	Kernel::Task::create(Test::AsyncTest<300>, 2, "async/test");
+	Task::create(Test::MsgQueueTest<3>, 2, "msgq/test");
+	Task::create(Test::SchedPolicyTest, 2, "sched/test");
 
-	Kernel::Scheduler::launch(); // never returns
+	Scheduler::launch(); // never returns
 }
 ```
 
@@ -211,14 +212,11 @@ Board interface, `board.hpp` (header-only):
 ```cpp
 namespace MOS::Boards::STM32F4Disco
 {
-	using Stdio = Drivers::SyncUart<Drivers::Stm32Usart, MOS_CONF_SHELL_BUF_SIZE>;
-	using Hub   = Drivers::SyncUart<Drivers::Stm32Usart, 32>;
-
-	void init();
-	Stdio& stdio();
-	Hub& hub();
+	void init();       // clocks, GPIO, USART, SysTick
+	auto& stdio();     // shell UART, read line by line by a task
+	auto& hub();       // machine link, coroutines co_await recv()
 	void led_toggle();
-	char machine_id();
+	char machine_id(); // '1' or '2', for the two-machine demo
 }
 ```
 
@@ -234,9 +232,9 @@ o'' )_____//   Build   @ TIME, DATE
 ---------------------------------------
  #0   shell        0     RUNNING     7%
  #1   led          1     READY       7%
- #2   m2m          2     READY       7%
- #3   msgq/test    2     READY       7%
- #4   async/test   2     READY       7%
+ #2   msgq/test    2     READY       7%
+ #3   sched/test   2     READY       7%
+ #4   async/exec   63    READY       7%
  #5   idle         127   READY      15%
 ---------------------------------------
 ```
@@ -315,6 +313,14 @@ Kernel::Task::create_periodic(
 | PIP unrelated unlock | PP/RM/DM | An unrelated unlock keeps the boost |
 | PIP transitive | PP/RM/DM | H waits on M, M on L: L inherits H |
 | MsgQueue recheck | all | Re-waits when the slot is taken, no lost message |
+| Async idle | all | An idle executor blocks; lower-priority tasks keep running |
+| Async when_all | all | Children run concurrently; the wait is the longest child |
+| Async sema | all | Timeout, task wakes a coroutine, token goes to the waiter |
+| Async channel | all | FIFO across executors; a full channel suspends the sender |
+| Async switch_to | all | Coroutines move between executors; a parent resumes on its own |
+| Async sleepers | all | 100 coroutines sleep at once |
+| Async when_any | all | First wins, losers withdrawn: no lost value, no stray timer |
+| Async cancel | all | One `Event_t` stops every coroutine; all frames freed |
 
 ### Notes
 
@@ -322,6 +328,62 @@ Kernel::Task::create_periodic(
 - Under EDF, tasks without a deadline run after periodic ones, round-robin
 - `COOP` has no tick preemption; CPU-bound tasks must call `Task::yield()`
 - `-DMOS_SCHED_DEMO=ON` builds the policy demo
+
+## Async Coroutines ⚡
+
+`core/kernel/async.hpp`, built on C++20 stackless coroutines. An executor `Executor_t` is an ordinary task that blocks while no coroutine is ready; several executors spread coroutines over tasks of different priority.
+
+A request with timeout and retries and a stoppable poller are plain loops:
+
+```cpp
+using namespace Kernel;
+
+Async::Channel_t<uint32_t, 4> answers; // try_send() from the UART interrupt
+Async::Event_t stop;
+
+Async::Future_t<bool> request(uint32_t seq)
+{
+	for (int tries = 0; tries < 3; tries++) {
+		send_ping(seq);
+		auto r = co_await answers.recv_for(100_ms); // wait at most 100 ms
+		if (r && r.value == seq) co_return true;
+	}
+	co_return false;
+}
+
+Async::Future_t<> poller(Task::Tick_t period)
+{
+	while (true) {
+		auto r = co_await Async::when_any(Async::delay(period), stop.wait());
+		if (r.index() == 1) co_return; // asked to stop
+		co_await request(next_seq());
+	}
+}
+
+// In another coroutine: concurrent reads, results as a tuple
+auto [imu, baro] = co_await Async::when_all(read_imu(), read_baro());
+```
+
+| API | Meaning |
+|---|---|
+| `spawn(fut, ex)` | Run on an executor in the background |
+| `block_on(fut, ex)` | Block a plain task until the result is ready |
+| `co_await fut` | Await a child coroutine |
+| `when_all(f1, f2, ...)` | Run coroutines concurrently, results as `std::tuple` |
+| `when_any(e1, e2, ...)` | First of several primitive events, as `std::variant` |
+| `delay(t)` / `yield()` | Sleep / give way |
+| `switch_to(ex)` | Move to another executor |
+| `Sema_t` / `Event_t` / `Channel_t<T, N>` | Semaphore / event / bounded channel, `_for` variants time out |
+| `frame_stats()` | Number and bytes of coroutine frames |
+
+- `Future_t` is lazy: `spawn`, `co_await`, `when_all` or `block_on` starts it
+- Waiter nodes live in the coroutine frame, so there is no fixed-size queue; the only allocation is the frame (heap, or the `MOS_CONF_ASYNC_USE_POOL` pool)
+- `signal()`, `set()` and `try_send()` work in an ISR
+- `when_any` takes `delay`, `wait`, `recv`, `send`; the losers are withdrawn in the same critical section, so no token or value is lost
+- Cancellation is cooperative: a stoppable coroutine also waits on an `Event_t` in its `when_any`
+- Coroutines on one executor never preempt each other; across executors they do, so share data through `Channel_t` / `Sema_t`
+- A blocking kernel call (`Task::delay`, ...) inside a coroutine trips an assertion
+- `-DMOS_ASYNC_DEMO=ON` builds the demo (`examples/common/async_demo.hpp`): request/response between machines, 32 sensor coroutines and cooperative cancellation; two machines: `MOS_ASYNC_DEMO=ON ./emulation/run.sh <board> multi`
 
 ## Porting 🔌
 
@@ -355,8 +417,9 @@ The kernel reaches the CPU only through `MOS::Arch`, defined in [core/arch/cpu.h
 > - Added `STM32H747I-DISCO (Cortex-M7)`
 > - Ported to RISC-V: Renode's `RISC-V32 Virtual (RV32IMAC)`
 > - Board directories `examples/boards/<board>/`, discovered by the scripts
-> - Added the `emulation/selftest.sh` self-test
+> - Added the `emulation/self_test.sh` self-test
 > - Added Thread-Metric, RTOS-Benchmark and the FreeRTOS comparison
+> - Rewrote async coroutines: multiple executors, blocking when idle, `switch_to` / `when_all` / `when_any` / `Sema_t` / `Event_t` / `Channel_t`, timeouts, cooperative cancellation
 > - **[Experimental]** Port to `ESP32-C6(RISC-V)`
 > - **[Experimental]** Rewrite it in Rust
 

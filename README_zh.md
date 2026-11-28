@@ -49,7 +49,7 @@
 - ### Renode 仿真
   - 安装 **[Renode](https://github.com/renode/renode?tab=readme-ov-file#installation)**
   - **快速演示**：`./emulation/run.sh`，按提示选择板卡和模式
-  - **自测**：`./emulation/selftest.sh`（3 块板 × 6 种调度策略）
+  - **自测**：`./emulation/self_test.sh`（3 块板 × 6 种调度策略）
   - **单机**：`renode --console examples/boards/<board>/renode/debug.resc`
     - Shell：`TCP localhost:3333`
     - GDB：`localhost:1234`
@@ -57,7 +57,7 @@
   - VS Code 中按 `F5` 调试
   - 详细说明见 [emulation/README.md](emulation/README.md)
 
-- ### 使用 EIDE（仅 STM32F4）
+- ### 使用 EIDE
   - 打开项目根目录即可构建 F4 示例
   - 修改 `board.cmake` 的源文件时同步 `.eide/eide.yml`
 
@@ -158,34 +158,35 @@ core
 #include "common/kernel_tests.hpp"
 
 using namespace MOS;
+using namespace Kernel;
 namespace Board = Boards::STM32F4Disco;
 
 static void led_task()
 {
 	while (true) {
 		Board::led_toggle();
-		Kernel::Task::delay(500_ms);
+		Task::delay(500_ms);
 	}
 }
 
-// 具名协程会把参数拷贝进协程帧；带捕获的 lambda 协程只保存闭包引用，闭包是临时对象
-static Kernel::Async::Future_t<> m2m_tx(const char* msg)
-{
-	while (true) {
-		Board::hub().send_line(msg);
-		co_await Kernel::Async::delay(500_ms);
-	}
-}
-
-static void m2m_task()
+// 协程参数和局部变量都在协程帧里
+static Async::Future_t<> m2m_tx(char id)
 {
 	char msg[]           = "Hej! I'm Mx";
-	msg[sizeof(msg) - 2] = Board::machine_id();
-
-	m2m_tx(msg);
+	msg[sizeof(msg) - 2] = id;
 
 	while (true) {
-		LOG("rx -> \"%s\"", Board::hub().buf.recv().as_str());
+		Board::hub().send_line(msg);
+		co_await Async::delay(500_ms);
+	}
+}
+
+// hub 的接收中断通过通道把每一行交给协程
+static Async::Future_t<> m2m_rx()
+{
+	while (true) {
+		const auto line = co_await Board::hub().recv();
+		LOG("rx -> \"%s\"", line.as_str());
 	}
 }
 
@@ -193,15 +194,16 @@ int main()
 {
 	Board::init(); // 时钟、GPIO、USART、SysTick
 
-	Kernel::Task::create(Shell::launch<Board::Stdio::max_size()>, &Board::stdio().buf, 0, "shell");
-	Kernel::Task::create(led_task, 1, "led");
-	Kernel::Task::create(m2m_task, 2, "m2m");
+	Task::create(Shell::launch<Board::Stdio::max_size()>, &Board::stdio().buf, 0, "shell");
+	Task::create(led_task, 1, "led");
+	Async::spawn(m2m_tx(Board::machine_id()));
+	Async::spawn(m2m_rx());
 
 	/* 测试例程 */
-	Kernel::Task::create(Test::MsgQueueTest<3>, 2, "msgq/test");
-	Kernel::Task::create(Test::AsyncTest<300>, 2, "async/test");
+	Task::create(Test::MsgQueueTest<3>, 2, "msgq/test");
+	Task::create(Test::SchedPolicyTest, 2, "sched/test");
 
-	Kernel::Scheduler::launch(); // 启动调度器，不返回
+	Scheduler::launch(); // 启动调度器，不返回
 }
 ```
 
@@ -210,14 +212,11 @@ int main()
 ```cpp
 namespace MOS::Boards::STM32F4Disco
 {
-	using Stdio = Drivers::SyncUart<Drivers::Stm32Usart, MOS_CONF_SHELL_BUF_SIZE>;
-	using Hub   = Drivers::SyncUart<Drivers::Stm32Usart, 32>;
-
-	void init();
-	Stdio& stdio();
-	Hub& hub();
+	void init();       // 时钟、GPIO、USART、SysTick
+	auto& stdio();     // 命令行串口，任务按行读取
+	auto& hub();       // 机间串口，协程 co_await recv()
 	void led_toggle();
-	char machine_id();
+	char machine_id(); // '1' 或 '2'，双机演示用
 }
 ```
 
@@ -233,9 +232,9 @@ o'' )_____//   Build   @ TIME, DATE
 ---------------------------------------
  #0   shell        0     RUNNING     7%
  #1   led          1     READY       7%
- #2   m2m          2     READY       7%
- #3   msgq/test    2     READY       7%
- #4   async/test   2     READY       7%
+ #2   msgq/test    2     READY       7%
+ #3   sched/test   2     READY       7%
+ #4   async/exec   63    READY       7%
  #5   idle         127   READY      15%
 ---------------------------------------
 ```
@@ -314,6 +313,14 @@ Kernel::Task::create_periodic(
 | PIP unrelated unlock | PP/RM/DM | 无关解锁不撤销提升 |
 | PIP transitive | PP/RM/DM | H 等 M、M 等 L 时 L 继承 H |
 | MsgQueue recheck | 全部 | 空位被抢走时重新等待，不丢消息 |
+| Async idle | 全部 | 空闲执行器阻塞，低优先级任务照常运行 |
+| Async when_all | 全部 | 子协程并发执行，耗时等于最长者 |
+| Async sema | 全部 | 超时、任务唤醒协程、令牌直接交给等待者 |
+| Async channel | 全部 | 跨执行器 FIFO，通道满时发送方挂起 |
+| Async switch_to | 全部 | 协程在执行器间迁移，子协程结束后回到父协程的执行器 |
+| Async sleepers | 全部 | 100 个协程同时休眠 |
+| Async when_any | 全部 | 先到者胜出，落选者撤销，不丢数据、不留定时器 |
+| Async cancel | 全部 | 一个 `Event_t` 停止全部协程，帧全部释放 |
 
 ### 说明
 
@@ -321,6 +328,62 @@ Kernel::Task::create_periodic(
 - EDF 下无截止期的任务排在周期任务之后，时间片轮转
 - `COOP` 没有 tick 抢占，CPU 密集任务需主动 `Task::yield()`
 - `-DMOS_SCHED_DEMO=ON` 构建策略演示
+
+## 异步协程 ⚡
+
+`core/kernel/async.hpp`，基于 C++20 无栈协程。执行器 `Executor_t` 是一个普通任务，没有就绪协程时阻塞；可以建多个执行器，按优先级把协程分到不同任务上。
+
+带超时和重试的请求、可停止的轮询，都写成普通循环：
+
+```cpp
+using namespace Kernel;
+
+Async::Channel_t<uint32_t, 4> answers; // UART 中断里 try_send()
+Async::Event_t stop;
+
+Async::Future_t<bool> request(uint32_t seq)
+{
+	for (int tries = 0; tries < 3; tries++) {
+		send_ping(seq);
+		auto r = co_await answers.recv_for(100_ms); // 最多等 100 ms
+		if (r && r.value == seq) co_return true;
+	}
+	co_return false;
+}
+
+Async::Future_t<> poller(Task::Tick_t period)
+{
+	while (true) {
+		auto r = co_await Async::when_any(Async::delay(period), stop.wait());
+		if (r.index() == 1) co_return; // 被要求停止
+		co_await request(next_seq());
+	}
+}
+
+// 在另一个协程里：并发读取，结果是 tuple
+auto [imu, baro] = co_await Async::when_all(read_imu(), read_baro());
+```
+
+| 接口 | 说明 |
+|---|---|
+| `spawn(fut, ex)` | 在执行器上后台运行 |
+| `block_on(fut, ex)` | 普通任务阻塞等待结果 |
+| `co_await fut` | 等待子协程 |
+| `when_all(f1, f2, ...)` | 并发运行多个协程，结果为 `std::tuple` |
+| `when_any(e1, e2, ...)` | 等多个基础事件中最先发生的，结果为 `std::variant` |
+| `delay(t)` / `yield()` | 定时 / 让出 |
+| `switch_to(ex)` | 迁移到另一个执行器 |
+| `Sema_t` / `Event_t` / `Channel_t<T, N>` | 信号量 / 事件 / 有界通道，`_for` 版本带超时 |
+| `frame_stats()` | 协程帧的个数与字节数 |
+
+- `Future_t` 惰性启动，由 `spawn`、`co_await`、`when_all` 或 `block_on` 启动
+- 等待节点在协程帧里，没有固定容量的队列；唯一的分配是协程帧（堆，或 `MOS_CONF_ASYNC_USE_POOL` 内存池）
+- `signal()`、`set()`、`try_send()` 可在 ISR 中调用
+- `when_any` 接受 `delay`、`wait`、`recv`、`send`；落选者在同一临界区内撤销，令牌和数据不会丢
+- 取消是协作式的：可停止的协程在 `when_any` 里同时等一个 `Event_t`
+- 同一执行器上的协程互不抢占，不同执行器之间会抢占，共享数据用 `Channel_t` / `Sema_t`
+- 在协程里调用会阻塞的内核接口（`Task::delay` 等）会触发断言
+- `-DMOS_ASYNC_DEMO=ON` 构建演示（`examples/common/async_demo.hpp`）：机间请求/应答、32 个传感器协程与协作式取消；双机运行 `MOS_ASYNC_DEMO=ON ./emulation/run.sh <board> multi`
 
 ## 移植 🔌
 
@@ -354,8 +417,9 @@ Kernel::Task::create_periodic(
 > - 支持 `STM32H747I-DISCO (Cortex-M7)`
 > - 移植到 RISC-V：Renode 的 `RISC-V32 Virtual (RV32IMAC)`
 > - 板卡目录 `examples/boards/<board>/`，脚本自动发现板卡
-> - 新增 `emulation/selftest.sh` 自测
+> - 新增 `emulation/self_test.sh` 自测
 > - 新增 Thread-Metric、RTOS-Benchmark 基准与 FreeRTOS 对比
+> - 重写异步协程：多执行器、空闲时阻塞、`switch_to` / `when_all` / `when_any` / `Sema_t` / `Event_t` / `Channel_t`、超时、协作式取消
 > - **[实验性]** 移植到 `ESP32-C6(RISC-V)`
 > - **[实验性]** 使用 `Rust` 重写
 

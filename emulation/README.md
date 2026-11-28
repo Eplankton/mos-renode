@@ -9,7 +9,7 @@ scripts) lives in `examples/boards/<board>/renode/`, see [examples/README.md](..
 ```text
 emulation/
 ├── run.sh            # interactive build + emulation launcher
-├── selftest.sh       # headless kernel self-test (every board x policy)
+├── self_test.sh       # headless kernel self-test (every board x policy)
 ├── renode.sh         # shared helpers (board discovery, headless Renode runs)
 ├── riscv-gdb.sh      # riscv-none-elf-gdb from PATH or ~/.local/xpacks
 └── uart_console.py   # telnet UART client / multi-machine multiplexer
@@ -64,18 +64,18 @@ Non-interactive form:
 
 ## Self-test
 
-`emulation/selftest.sh` builds the board example once per scheduling policy,
+`emulation/self_test.sh` builds the board example once per scheduling policy,
 runs it headless in Renode and collects the `[TEST] ... PASS/FAIL` lines from
 `examples/common/kernel_tests.hpp`. It exits non-zero on any failure or timeout, so it
 can gate CI:
 
 ```bash
-./emulation/selftest.sh                           # every board, all six policies
-./emulation/selftest.sh stm32h7-disco --policies PP,COOP
-./emulation/selftest.sh --no-build                # reuse build/selftest/...
+./emulation/self_test.sh                           # every board, all six policies
+./emulation/self_test.sh stm32h7-disco --policies PP,COOP
+./emulation/self_test.sh --no-build                # reuse build/self_test/...
 ```
 
-Builds and UART logs go to `build/selftest/<board>/<policy>/`.
+Builds and UART logs go to `build/self_test/<board>/<policy>/`.
 
 ## Ports
 

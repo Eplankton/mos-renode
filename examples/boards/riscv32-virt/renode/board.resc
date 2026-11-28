@@ -1,5 +1,5 @@
 # RISC-V32 Virtual (riscv_virt, RV32IMAC): machine setup shared by debug.resc,
-# multi_mach.resc and emulation/selftest.sh. Expects $bin_path.
+# multi_mach.resc and emulation/self_test.sh. Expects $bin_path.
 
 machine LoadPlatformDescription $ORIGIN/riscv32-virt.repl
 

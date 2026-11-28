@@ -5,6 +5,9 @@
 #if defined(MOS_SCHED_DEMO)
 #include "common/sched_demo.hpp"
 #endif
+#if defined(MOS_ASYNC_DEMO)
+#include "common/async_demo.hpp"
+#endif
 
 using namespace MOS;
 using namespace Kernel;
@@ -19,11 +22,15 @@ static void led_task()
 	}
 }
 
-// A named coroutine copies its parameters into the coroutine frame. A
-// capturing lambda coroutine would instead keep a reference to the closure,
-// which is a temporary destroyed right after the call.
-static Async::Future_t<> m2m_tx(const char* msg)
+// The machine link, both directions as coroutines on the default executor.
+// The hub's RX interrupt hands each line to `m2m_rx` through a channel, so no
+// task is parked on the UART. Parameters are copied into the coroutine frame,
+// and so is `msg`: nothing points into another task's stack.
+static Async::Future_t<> m2m_tx(char id)
 {
+	char msg[]           = "Hej! I'm Mx";
+	msg[sizeof(msg) - 2] = id;
+
 	while (true) {
 		LOG("tx -> \"%s\"", msg);
 		Board::hub().send_line(msg);
@@ -31,15 +38,11 @@ static Async::Future_t<> m2m_tx(const char* msg)
 	}
 }
 
-static void m2m_task()
+static Async::Future_t<> m2m_rx()
 {
-	char msg[]           = "Hej! I'm Mx";
-	msg[sizeof(msg) - 2] = Board::machine_id();
-
-	m2m_tx(msg); // Starts now; `msg` lives as long as this task
-
 	while (true) {
-		LOG("rx -> \"%s\"", Board::hub().buf.recv().as_str());
+		const auto line = co_await Board::hub().recv();
+		LOG("rx -> \"%s\"", line.as_str());
 	}
 }
 
@@ -49,20 +52,25 @@ int main()
 
 	Task::create(Shell::launch<Board::Stdio::max_size()>, &Board::stdio().buf, 0, "shell");
 	Task::create(led_task, 1, "led");
-	Task::create(m2m_task, 2, "m2m");
 
-	// The scheduling demo replaces the two stress tests: it needs the pages
-	// they would otherwise occupy and its output would drown in the async log.
-#if !defined(MOS_SCHED_DEMO)
-	Task::create(Test::MsgQueueTest<3>, 2, "msgq/test");
-	Task::create(Test::AsyncTest<300>, 2, "async/test");
-
-	// Policy test battery (self-terminating, one verdict line per test)
-	Task::create(Test::SchedPolicyTest, 2, "sched/test");
+	// A demo replaces the stress tests: it needs the task slots and pages
+	// they would otherwise occupy, and its output would drown in theirs.
+	// The async demo also takes over the machine link.
+#if defined(MOS_ASYNC_DEMO)
+	Test::AsyncDemo::launch(Board::hub(), Board::machine_id());
+#else
+	Async::spawn(m2m_tx(Board::machine_id()));
+	Async::spawn(m2m_rx());
 #endif
 
 #if defined(MOS_SCHED_DEMO)
 	Task::create(Test::SchedDemo, 0, "sched/demo");
+#elif !defined(MOS_ASYNC_DEMO)
+	Task::create(Test::MsgQueueTest<3>, 2, "msgq/test");
+
+	// Test battery: scheduling policies, then async (self-terminating, one
+	// verdict line per test)
+	Task::create(Test::SchedPolicyTest, 2, "sched/test");
 #endif
 
 	Scheduler::launch();

@@ -2,6 +2,7 @@
 #define _MOS_TESTS_KERNEL_
 
 #include "kernel.hpp"
+#include "async_tests.hpp"
 #include <cstdint>
 
 namespace MOS::Test
@@ -43,38 +44,6 @@ namespace MOS::Test
 		};
 
 		Task::create(launch, Macro::PRI_MAX, "msg_q/test");
-	}
-
-	template <size_t NUM>
-	void AsyncTest()
-	{
-		using Async::Future_t;
-		static size_t cnt = NUM;
-
-		auto sum = [](const size_t n) -> Future_t<> {
-			f32 result   = 0;
-			uint32_t rng = n * 63641362238ULL + 1; // RNG Seed
-
-			// Simualte a large calculation
-			for (size_t i = 0; i < n; i++) {
-				result += i;
-				rng = rng * 63641365ULL + os_ticks; // RNG Generator
-				if ((rng % n) == 0) {
-					co_await Async::delay(1000_ms + 10 * (rng % 13));
-				}
-			}
-
-			LOG("sum(%d) => %.3f", n, result * 1.234f);
-
-			if (--cnt <= 0) {
-				LOG("All Async Sum Jobs Are Done!");
-			}
-		};
-
-		// Launch all coroutines
-		for (size_t k = NUM; k > 0; k -= 1) {
-			auto fut = sum(k); // lazy calculation
-		}
 	}
 
 	// ============================================================
@@ -560,6 +529,8 @@ namespace MOS::Test
 		              DEFAULT_POLICY == Policy::EDF) {
 			periodic_timing_test();
 		}
+
+		AsyncTests::run(); // Last: its executor task stays alive afterwards
 
 		kprintf("=== Scheduling policy tests done ===\n");
 	}

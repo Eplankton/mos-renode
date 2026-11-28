@@ -6,12 +6,12 @@
 # collects the `[TEST] ... PASS/FAIL` lines printed by examples/common/kernel_tests.hpp.
 # Exit status is non-zero if any test fails or a run does not finish.
 #
-#   ./emulation/selftest.sh                           all boards, all policies
-#   ./emulation/selftest.sh riscv32-virt              one board
-#   ./emulation/selftest.sh --policies PP,EDF
-#   ./emulation/selftest.sh --no-build
+#   ./emulation/self_test.sh                           all boards, all policies
+#   ./emulation/self_test.sh riscv32-virt              one board
+#   ./emulation/self_test.sh --policies PP,EDF
+#   ./emulation/self_test.sh --no-build
 #
-# Builds go to build/selftest/<board>/<policy>/, logs next to them.
+# Builds go to build/self_test/<board>/<policy>/, logs next to them.
 # ==============================================================================
 
 set -euo pipefail
@@ -60,7 +60,7 @@ command -v renode >/dev/null || { echo "[error] renode not found in PATH" >&2; e
 
 run_one() {
     local board="$1" policy="$2"
-    local dir="$ROOT/build/selftest/$board/$policy"
+    local dir="$ROOT/build/self_test/$board/$policy"
     local elf="$dir/$board.elf" log="$dir/uart.log"
 
     mos_load_board "$board"
@@ -68,7 +68,7 @@ run_one() {
 
     if ((DO_BUILD)); then
         cmake -S "$ROOT" -B "$dir" -DMOS_BOARD="$board" \
-            -DMOS_SCHED_POLICY="$policy" -DMOS_SCHED_DEMO=OFF \
+            -DMOS_SCHED_POLICY="$policy" -DMOS_SCHED_DEMO=OFF -DMOS_ASYNC_DEMO=OFF \
             -DMOS_THREAD_METRIC=OFF -DMOS_RTOS_BENCHMARK=OFF >/dev/null
         cmake --build "$dir" --target "$board.elf" -j"$(nproc)" >"$dir/build.log" 2>&1 || {
             echo "  build failed, see $dir/build.log"
