@@ -1,0 +1,15 @@
+# PolarFire SoC Icicle Kit (E51 + 4x U54, RV64): machine setup shared by
+# debug.resc, multi_mach.resc and emulation/self_test.sh. Expects $bin_path.
+
+machine LoadPlatformDescription @platforms/boards/mpfs-icicle-kit.repl
+
+macro reset
+"""
+    sysbus LoadELF $bin_path
+    e51 PC `sysbus GetSymbolAddress "_start"`
+    u54_1 PC `sysbus GetSymbolAddress "_start"`
+    u54_2 PC `sysbus GetSymbolAddress "_start"`
+    u54_3 PC `sysbus GetSymbolAddress "_start"`
+    u54_4 PC `sysbus GetSymbolAddress "_start"`
+"""
+runMacro $reset

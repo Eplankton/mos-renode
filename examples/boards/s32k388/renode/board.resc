@@ -1,0 +1,14 @@
+# NXP S32K388-EVB (4x Cortex-M7, cpu0 runs MOS; cpu1-3 stay halted): machine
+# setup shared by debug.resc, multi_mach.resc and emulation/self_test.sh.
+# Expects $bin_path.
+
+machine LoadPlatformDescription @platforms/boards/nxp-s32k388evb.repl
+
+macro reset
+"""
+    sysbus LoadELF $bin_path
+    sysbus.cpu0 VectorTableOffset `sysbus GetSymbolAddress "__isr_vector"`
+"""
+runMacro $reset
+
+logLevel -1 siul2.led1_green

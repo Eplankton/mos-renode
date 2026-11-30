@@ -7,6 +7,7 @@ macro reset
 """
     sysbus LoadELF $bin_path
     cpu PC `sysbus GetSymbolAddress "_start"`
+    cpu1 PC `sysbus GetSymbolAddress "_start"`
 """
 runMacro $reset
 

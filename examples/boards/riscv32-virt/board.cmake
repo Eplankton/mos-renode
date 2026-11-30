@@ -6,6 +6,8 @@ set(MOS_ARCH_DEF      MOS_ARCH_RISCV32)
 set(MOS_FAMILY_DEF    MOS_FAMILY_RISCV_VIRT)
 set(MOS_BOARD_NS      "RiscV32Virt")
 set(MOS_BOARD_BENCHMARKS OFF)         # Benchmark ports are Cortex-M only
+set(MOS_BOARD_NCPU     1)             # SMP: -DMOS_NCPU=2 (renode/riscv32-virt.repl has 2 harts)
+set(MOS_BOARD_MAX_NCPU 2)
 
 set(MOS_BOARD_DEFS
     MOS_CONF_USE_HARD_FPU=false      # RV32IMAC: no FPU

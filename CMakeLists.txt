@@ -36,6 +36,8 @@ set(MOS_BOARD_DEFS "")
 set(MCU_LINK_FLAGS "")
 set(BOARD_INCLUDES "")
 set(MOS_BOARD_BENCHMARKS OFF)
+set(MOS_BOARD_NCPU 1)      # Default core count
+set(MOS_BOARD_MAX_NCPU 1)  # Cores the board supports
 
 include("${BOARD_DIR}/board.cmake")
 
@@ -80,6 +82,19 @@ project(mos-renode C CXX ASM)
 #   -DMOS_SCHED_POLICY=EDF
 set(MOS_SCHED_POLICY "" CACHE STRING "Scheduler policy override: RR, PP, RM, DM, EDF or COOP")
 set_property(CACHE MOS_SCHED_POLICY PROPERTY STRINGS RR PP RM DM EDF COOP)
+
+# Cores running the scheduler (partitioned SMP). Empty: the board's
+# MOS_BOARD_NCPU; at most MOS_BOARD_MAX_NCPU.
+set(MOS_NCPU "" CACHE STRING "Cores running MOS (empty: board default)")
+if(MOS_NCPU)
+    set(MOS_EFFECTIVE_NCPU ${MOS_NCPU})
+else()
+    set(MOS_EFFECTIVE_NCPU ${MOS_BOARD_NCPU})
+endif()
+if(MOS_EFFECTIVE_NCPU LESS 1 OR MOS_EFFECTIVE_NCPU GREATER MOS_BOARD_MAX_NCPU)
+    message(FATAL_ERROR "MOS_BOARD=${MOS_BOARD} runs 1..${MOS_BOARD_MAX_NCPU} cores (MOS_NCPU=${MOS_NCPU})")
+endif()
+message(STATUS "MOS: ${MOS_EFFECTIVE_NCPU} core(s)")
 
 set(MOS_SCHED_DEMO OFF CACHE BOOL "Build the periodic scheduling demo")
 set(MOS_ASYNC_DEMO OFF CACHE BOOL "Build the async (coroutine) demo")
@@ -214,7 +229,7 @@ function(mos_setup_target target)
         ${BOARD_INCLUDES}
     )
 
-    # STM32: CMSIS device header and the ST HAL/LL drivers
+    # Cortex-M: CMSIS device header (and, for STM32, the ST HAL/LL drivers)
     if(MOS_DEVICE_HEADER)
         target_compile_definitions(${target} PRIVATE
             ${MOS_MCU}
@@ -242,7 +257,7 @@ function(mos_setup_target target)
         -T${LINKER_SCRIPT}
         -Wl,--gc-sections --specs=nosys.specs --specs=nano.specs
         -Wl,--print-memory-usage
-        -flto
+        -flto=auto
         -Wl,-Map=${CMAKE_BINARY_DIR}/${target}.map
     )
 endfunction()
@@ -258,6 +273,7 @@ function(mos_setup_firmware target)
         ${MOS_BOARD_DEFS}
         MOS_MCU="${MOS_MCU}"
         MOS_BOARD_NAMESPACE=${MOS_BOARD_NS}
+        MOS_CONF_NCPU=${MOS_EFFECTIVE_NCPU}
     )
 
     # "common/..." shared by the examples

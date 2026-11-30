@@ -22,6 +22,11 @@ namespace MOS::Test::AsyncTests
 	MOS_INLINE inline bool
 	in_range(uint32_t v, uint32_t lo, uint32_t hi) { return v >= lo && v <= hi; }
 
+	// Milliseconds since `t0` (an `Async::now()` reading). Checks and output
+	// are in ms so they hold for any MOS_CONF_SYSTICK.
+	MOS_INLINE inline uint32_t
+	elapsed_ms(Tick_t t0) { return (Async::now() - t0) * 1000 / MOS_CONF_SYSTICK; }
+
 	MOS_INLINE inline bool
 	on(Async::Executor_t& ex) { return Task::current() == ex.task(); }
 
@@ -51,7 +56,7 @@ namespace MOS::Test::AsyncTests
 		auto body = []() -> Future_t<uint32_t> {
 			const auto t0 = Async::now();
 			co_await Async::delay(100_ms);
-			co_return Async::now() - t0;
+			co_return elapsed_ms(t0);
 		};
 
 		Task::create(low, Macro::PRI_MIN - 1, "as/low");
@@ -76,7 +81,7 @@ namespace MOS::Test::AsyncTests
 		auto body = []() -> Future_t<Res_t> {
 			const auto t0     = Async::now();
 			auto [a, b, c]    = co_await Async::when_all(nap(30_ms), nap(50_ms), nap(80_ms));
-			co_return Res_t {Async::now() - t0, a + b + c};
+			co_return Res_t {elapsed_ms(t0), a + b + c};
 		};
 
 		const auto res = Async::block_on(body());
@@ -105,11 +110,11 @@ namespace MOS::Test::AsyncTests
 			Res_t res {};
 			auto t0 = Async::now();
 			res.r1  = co_await sema.wait_for(50_ms); // Nobody signals: times out
-			res.dt1 = Async::now() - t0;
+			res.dt1 = elapsed_ms(t0);
 
 			t0      = Async::now();
 			res.r2  = co_await sema.wait_for(500_ms); // Signalled at ~70 ms
-			res.dt2 = Async::now() - t0;
+			res.dt2 = elapsed_ms(t0);
 			res.r3  = sema.try_wait(); // The token went to the waiter
 
 			sema.signal();
@@ -229,7 +234,7 @@ namespace MOS::Test::AsyncTests
 
 		const auto t0      = Async::now();
 		const uint32_t n   = Async::block_on(body());
-		const uint32_t dt  = Async::now() - t0;
+		const uint32_t dt  = elapsed_ms(t0);
 		const bool ok      = n == N && dt < 60;
 		kprintf("[TEST] Async %u sleepers: all done in %ums -> %s\n", n, dt, verdict(ok));
 	}
@@ -260,7 +265,7 @@ namespace MOS::Test::AsyncTests
 			auto t0 = Async::now();
 			auto a  = co_await Async::when_any(any_ch.recv(), Async::delay(30_ms));
 			r.idx1  = a.index();
-			r.dt1   = Async::now() - t0;
+			r.dt1   = elapsed_ms(t0);
 
 			// 2. A task sends after 10 ms: the channel wins, its 100 ms timer
 			//    is withdrawn
@@ -269,7 +274,7 @@ namespace MOS::Test::AsyncTests
 			auto b = co_await Async::when_any(any_ch.recv(), Async::delay(100_ms));
 			r.idx2 = b.index();
 			r.val2 = b.index() == 0 ? std::get<0>(b) : 0;
-			r.dt2  = Async::now() - t0;
+			r.dt2  = elapsed_ms(t0);
 
 			// 3. Both ready: the first listed wins, the other keeps its value
 			any_sema.signal();
@@ -282,7 +287,7 @@ namespace MOS::Test::AsyncTests
 			// 4. Spans the withdrawn deadline of step 2: must not end early
 			t0 = Async::now();
 			co_await Async::delay(120_ms);
-			r.dt4 = Async::now() - t0;
+			r.dt4 = elapsed_ms(t0);
 			co_return r;
 		};
 
@@ -341,7 +346,7 @@ namespace MOS::Test::AsyncTests
 			for (uint32_t i = 0; i < r.spawned; i++) {
 				co_await workers_stopped.wait();
 			}
-			r.stop_dt = Async::now() - t0;
+			r.stop_dt = elapsed_ms(t0);
 			r.runs    = worker_runs;
 			r.left    = Async::frame_stats().live_frames - base;
 			co_return r;
@@ -349,7 +354,7 @@ namespace MOS::Test::AsyncTests
 
 		const auto r  = Async::block_on(body());
 		const bool ok = r.spawned == N && r.frames == N && r.runs > 0 &&
-		                r.stop_dt <= 1 && r.left == 0 &&
+		                r.stop_dt <= 1 && r.left == 0 && // Within 1 ms (one tick at 1 kHz)
 		                r.in_coro && !Task::current()->in_coro;
 		kprintf(
 		    "[TEST] Async cancel: %u workers stopped in %ums, frames %u -> %u -> %s\n",

@@ -2,7 +2,7 @@
  * Renode RISC-V32 Virtual: the image is loaded into RAM at 0x80000000
  * (riscv_virt models 2 GB; 256 KB is used).
  *
- * RAM: code | .data | .bss | heap -> ... <- boot/interrupt stack (__stack_top)
+ * RAM: code | .data | .bss | heap -> ... <- interrupt stacks (one per hart)
  */
 
 OUTPUT_ARCH("riscv")
@@ -21,8 +21,9 @@ PHDRS
     bss  PT_LOAD FLAGS(6); /* R W */
 }
 
-/* Boot stack, reused as the interrupt stack once the scheduler runs. */
+/* Boot stack of each hart, reused as its interrupt stack by the scheduler */
 __stack_size = 2K;
+__harts      = 2; /* Harts in renode/riscv32-virt.repl */
 
 SECTIONS
 {
@@ -88,7 +89,7 @@ SECTIONS
     PROVIDE(end = .);
 
     __stack_top = ORIGIN(ram) + LENGTH(ram);
-    __heap_end  = __stack_top - __stack_size; /* _sbrk() refuses to grow past it */
+    __heap_end  = __stack_top - __stack_size * __harts; /* _sbrk() refuses to grow past it */
 
-    ASSERT(_end <= __stack_top - __stack_size, "RAM overflow: code + .data + .bss collide with the stack")
+    ASSERT(_end <= __heap_end, "RAM overflow: code + .data + .bss collide with the stacks")
 }

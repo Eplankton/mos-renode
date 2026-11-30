@@ -13,12 +13,7 @@ emulation CreateUARTHub "uart_hub"
 # ---------------- Machine 1 ----------------
 mach create $name1
 include $ORIGIN/board.resc
-# Renode's SiFive_GPIO latches an external level only on pins whose
-# input_en AND output_en bits are already set. Set both for the id strap
-# (GPIO1) before pressing; the firmware's GPIO init keeps them.
-sysbus WriteDoubleWord 0x10012004 0x2
-sysbus WriteDoubleWord 0x10012008 0x2
-gpio.idButton Press
+include $ORIGIN/m1.resc
 machine StartGdbServer 1234
 
 emulation CreateServerSocketTerminal 3333 "uart-con1" false

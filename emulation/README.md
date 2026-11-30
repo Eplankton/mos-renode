@@ -8,7 +8,7 @@ scripts) lives in `examples/boards/<board>/renode/`, see [examples/README.md](..
 
 ```text
 emulation/
-├── run.sh            # interactive build + emulation launcher
+├── run.sh            # build + emulation launcher (demo / debug, one or two machines)
 ├── self_test.sh       # headless kernel self-test (every board x policy)
 ├── renode.sh         # shared helpers (board discovery, headless Renode runs)
 ├── riscv-gdb.sh      # riscv-none-elf-gdb from PATH or ~/.local/xpacks
@@ -17,7 +17,8 @@ emulation/
 examples/boards/<board>/renode/
 ├── board.resc        # machine setup, included by everything below
 ├── debug.resc        # GDB + UART socket (single machine)
-├── multi_mach.resc   # M1/M2 UART hub
+├── multi_mach.resc   # M1/M2 UART hub (VS Code tasks)
+├── m1.resc           # makes the current machine M1 (id strap / button)
 └── *.repl            # board-specific platform additions
 ```
 
@@ -28,9 +29,9 @@ use `renode.sh` as well; see [benchmarks/README.md](../benchmarks/README.md).
 
 - Renode in `PATH`
 - `python3`
-- `arm-none-eabi-gdb` (STM32) or `riscv-none-elf-gdb` (RISC-V, from the
-  xPack toolchain; found under `~/.local/xpacks/` if not in `PATH`) for
-  `demo` / `multi` modes (the `debug` modes do not start GDB automatically)
+- For debugging only: `arm-none-eabi-gdb` (Cortex-M) or `riscv-none-elf-gdb`
+  (RISC-V, from the xPack toolchain; found under `~/.local/xpacks/` if not in
+  `PATH`). Demo mode does not need GDB
 
 ## Quick start
 
@@ -40,27 +41,37 @@ Run from the repository root:
 ./emulation/run.sh
 ```
 
-The script asks for a board and a mode, builds the board example with
-`./build.sh <board>`, and starts Renode. Firmware artifacts live under
-`build/<board>/<board>.elf`.
+The menu asks for a mode first:
+
+- **Demo**: single machine (pick a board) or two machines (pick the board of
+  M1, then of M2; they may differ, e.g. an STM32F4 talking to a PolarFire).
+  Builds each board, starts the emulation and attaches the UART console; with
+  two machines both consoles are multiplexed with `[M1]` / `[M2]` prefixes
+  and typing goes to M1.
+- **Debug**: pick a board; starts Renode with a GDB server and waits. The
+  emulation starts when GDB connects.
+
+Firmware artifacts live under `build/<board>/<board>.elf`.
 
 Non-interactive form:
 
 ```bash
-./emulation/run.sh stm32f4-disco demo
-./emulation/run.sh stm32h7-disco debug
-./emulation/run.sh stm32f4-disco multi
-./emulation/run.sh stm32h7-disco multi-debug
-./emulation/run.sh stm32f4-disco demo --no-build
-./emulation/run.sh riscv32-virt demo            # RISC-V
+./emulation/run.sh demo stm32f4-disco                 # single machine
+./emulation/run.sh demo stm32f4-disco mpfs-icicle     # M1 = F4, M2 = PolarFire
+./emulation/run.sh demo riscv32-virt riscv32-virt     # two of the same board
+./emulation/run.sh debug s32k388                      # GDB server on 1234
+./emulation/run.sh debug stm32h7-disco stm32h7-disco  # GDB servers on 1234 / 1235
+./emulation/run.sh demo mpfs-icicle --no-build        # skip the build step
 ```
 
-| Mode | Behavior |
-|---|---|
-| `demo` | Build, start Renode, load firmware through GDB, attach the UART console |
-| `debug` | Build, start Renode + GDB server (`1234`), print connection instructions |
-| `multi` | Build, start M1/M2, start two GDB sessions, multiplex both UART consoles |
-| `multi-debug` | Build, start M1/M2 with GDB servers (`1234` / `1235`) |
+The older form `./emulation/run.sh <board> demo|debug|multi|multi-debug` still
+works (`multi` = two machines of that board).
+
+The session script is generated from each board's `renode/board.resc`, its
+`renode/m1.resc` (makes a machine M1: the id strap or button) and the UART
+names in its `board.env` (`BOARD_SHELL_UART`, `BOARD_HUB_UART`). The UART hub
+only forwards bytes, so any two boards can be paired. Demo needs no GDB: GDB
+can still attach to `1234` / `1235` at any time.
 
 ## Self-test
 
@@ -72,10 +83,15 @@ can gate CI:
 ```bash
 ./emulation/self_test.sh                           # every board, all six policies
 ./emulation/self_test.sh stm32h7-disco --policies PP,COOP
+./emulation/self_test.sh riscv32-virt --ncpu 2     # SMP core count
 ./emulation/self_test.sh --no-build                # reuse build/self_test/...
 ```
 
-Builds and UART logs go to `build/self_test/<board>/<policy>/`.
+Without `--ncpu`, each board runs the core counts listed in its
+`BOARD_SELFTEST_NCPU` (`board.env`). SMP builds add the SMP tests from
+`examples/common/smp_tests.hpp`.
+
+Builds and UART logs go to `build/self_test/<board>/<policy>[-<n>cpu]/`.
 
 ## Ports
 
@@ -84,6 +100,8 @@ Builds and UART logs go to `build/self_test/<board>/<policy>/`.
 | STM32F4 | `3333` | `1234` | `3333` (M1), `3334` (M2) | `1234`, `1235` |
 | STM32H747 | `3333` | `1234` | `3333` (M1), `3334` (M2) | `1234`, `1235` |
 | RISC-V32 Virtual | `3333` | `1234` | `3333` (M1), `3334` (M2) | `1234`, `1235` |
+| S32K388 | `3333` | `1234` | `3333` (M1), `3334` (M2) | `1234`, `1235` |
+| PolarFire SoC | `3333` | `1234` | `3333` (M1), `3334` (M2) | `1234`, `1235` |
 
 ## RISC-V32 Virtual model notes
 
@@ -100,6 +118,22 @@ RAM at `0x80000000`):
   sets them before pressing the strap on M1.
 - `clint` runs at 10 MHz (`MOS_RISCV_MTIME_HZ` in `board.cmake`).
 
+## PolarFire SoC model notes
+
+`examples/boards/mpfs-icicle` uses Renode's `platforms/boards/mpfs-icicle-kit.repl`
+unchanged:
+
+- Five harts: `e51` (hart 0, rv64imac) and `u54_1`–`u54_4` (harts 1–4,
+  rv64gc). `board.resc` points all of them at `_start`; the E51 parks there.
+- PLIC context of U54_n in machine mode is `2n - 1`; the model has no
+  priorities (`prioritiesEnabled: false`).
+- `clint` runs at 1 MHz. MMUARTs are NS16550 with 32-bit registers on a
+  4-byte stride (`wideRegisters: true`).
+- GPIO2 (`MPFS_GPIO`): a pin reads back in GPIN only with its input-enable
+  bit set, and GPOUT drives only output-enabled pins.
+- The GDB server needs a CPU cluster (the cores differ in ISA):
+  `machine StartGdbServer 1234 true "rv64gc_zicsr_zifencei"` serves the U54s.
+
 The UART sockets speak telnet. `uart_console.py` handles the negotiation and
 can prefix output from multiple machines with `[M1]` / `[M2]`.
 
@@ -112,9 +146,11 @@ renode --console examples/boards/stm32f4-disco/renode/debug.resc
 renode --console examples/boards/stm32h7-disco/renode/debug.resc
 ```
 
-Then press `F5` and choose `Cortex Debug (F4)`, `Cortex Debug (H7)` or
-`RISC-V Debug (RISC-V32 Virtual)` (it uses `emulation/riscv-gdb.sh`). The
-matching VS Code tasks are `Run Renode (F4)` / `(H7)` / `(RISC-V32 Virtual)`.
+Then press `F5` and choose `Cortex Debug (F4)`, `Cortex Debug (H7)`,
+`Cortex Debug (S32K388)`, `RISC-V Debug (RISC-V32 Virtual)` or
+`RISC-V Debug (PolarFire SoC)` (both use `emulation/riscv-gdb.sh`). The
+matching VS Code tasks are `Run Renode (F4)` / `(H7)` / `(S32K388)` /
+`(RISC-V32 Virtual)` / `(PolarFire SoC)`.
 
 For multi-machine debugging, use the `Run Renode (<board> multi-machine)`
 task and attach GDB to `1234` / `1235`.

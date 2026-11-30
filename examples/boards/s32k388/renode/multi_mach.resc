@@ -1,0 +1,34 @@
+:name: NXP S32K388-EVB Multiple Machines
+:description: M1 and M2 connected via a UART hub (LPUART3), Shell on LPUART2
+
+# Run from the repository root:
+#   renode --console examples/boards/s32k388/renode/multi_mach.resc
+$bin_path?=$CWD/build/s32k388/s32k388.elf
+
+$name1?="M1"
+$name2?="M2"
+
+emulation CreateUARTHub "uart_hub"
+
+# ---------------- Machine 1 ----------------
+mach create $name1
+include $ORIGIN/board.resc
+# SW10 (pad 1) held at power-on selects machine id 1
+include $ORIGIN/m1.resc
+machine StartGdbServer 1234
+
+emulation CreateServerSocketTerminal 3333 "uart-con1" false
+connector Connect sysbus.lpuart2 uart-con1
+connector Connect sysbus.lpuart3 uart_hub
+
+# ---------------- Machine 2 ----------------
+mach create $name2
+include $ORIGIN/board.resc
+machine StartGdbServer 1235
+
+emulation CreateServerSocketTerminal 3334 "uart-con2" false
+connector Connect sysbus.lpuart2 uart-con2
+connector Connect sysbus.lpuart3 uart_hub
+
+# Readiness marker used by emulation/run.sh
+echo "MOS_RENODE_READY"

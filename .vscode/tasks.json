@@ -132,6 +132,71 @@
             }
         },
         {
+            "label": "CMake Build (S32K388)",
+            "type": "shell",
+            "command": "./build.sh s32k388",
+            "problemMatcher": ["$gcc"],
+            "group": "build",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "Run Renode (S32K388)",
+            "type": "shell",
+            "command": "renode",
+            "args": [
+                "--console",
+                "${workspaceFolder}/examples/boards/s32k388/renode/debug.resc"
+            ],
+            "dependsOn": ["CMake Build (S32K388)"],
+            "isBackground": true,
+            "problemMatcher": {
+                "source": "Renode",
+                "pattern": {
+                    "regexp": ""
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "Renode, version .*",
+                    "endsPattern": ".*MOS_RENODE_READY.*"
+                }
+            },
+            "group": "build",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "Run Renode (S32K388 multi-machine)",
+            "type": "shell",
+            "command": "renode",
+            "args": [
+                "--console",
+                "${workspaceFolder}/examples/boards/s32k388/renode/multi_mach.resc"
+            ],
+            "dependsOn": ["CMake Build (S32K388)"],
+            "isBackground": true,
+            "problemMatcher": {
+                "source": "Renode",
+                "pattern": {
+                    "regexp": ""
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "Renode, version .*",
+                    "endsPattern": ".*MOS_RENODE_READY.*"
+                }
+            },
+            "group": "build",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
             "label": "Close Renode",
             "command": "exit",
             "type": "shell",
@@ -184,6 +249,71 @@
                 "${workspaceFolder}/examples/boards/riscv32-virt/renode/multi_mach.resc"
             ],
             "dependsOn": ["CMake Build (RISC-V32 Virtual)"],
+            "isBackground": true,
+            "problemMatcher": {
+                "source": "Renode",
+                "pattern": {
+                    "regexp": ""
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "Renode, version .*",
+                    "endsPattern": ".*MOS_RENODE_READY.*"
+                }
+            },
+            "group": "build",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "CMake Build (PolarFire SoC)",
+            "type": "shell",
+            "command": "./build.sh mpfs-icicle",
+            "problemMatcher": ["$gcc"],
+            "group": "build",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "Run Renode (PolarFire SoC)",
+            "type": "shell",
+            "command": "renode",
+            "args": [
+                "--console",
+                "${workspaceFolder}/examples/boards/mpfs-icicle/renode/debug.resc"
+            ],
+            "dependsOn": ["CMake Build (PolarFire SoC)"],
+            "isBackground": true,
+            "problemMatcher": {
+                "source": "Renode",
+                "pattern": {
+                    "regexp": ""
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "Renode, version .*",
+                    "endsPattern": ".*MOS_RENODE_READY.*"
+                }
+            },
+            "group": "build",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "Run Renode (PolarFire SoC multi-machine)",
+            "type": "shell",
+            "command": "renode",
+            "args": [
+                "--console",
+                "${workspaceFolder}/examples/boards/mpfs-icicle/renode/multi_mach.resc"
+            ],
+            "dependsOn": ["CMake Build (PolarFire SoC)"],
             "isBackground": true,
             "problemMatcher": {
                 "source": "Renode",

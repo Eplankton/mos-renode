@@ -1,0 +1,33 @@
+:name: PolarFire SoC Icicle Kit Multiple Machines
+:description: M1 and M2 connected via a UART hub (MMUART2), Shell on MMUART1
+
+# Run from the repository root:
+#   renode --console examples/boards/mpfs-icicle/renode/multi_mach.resc
+$bin_path?=$CWD/build/mpfs-icicle/mpfs-icicle.elf
+
+$name1?="M1"
+$name2?="M2"
+
+emulation CreateUARTHub "uart_hub"
+
+# ---------------- Machine 1 ----------------
+mach create $name1
+include $ORIGIN/board.resc
+include $ORIGIN/m1.resc            # Machine id 1 (button 1)
+machine StartGdbServer 1234 true "rv64gc_zicsr_zifencei"   # The U54s (the E51 is rv64imac)
+
+emulation CreateServerSocketTerminal 3333 "uart-con1" false
+connector Connect sysbus.mmuart1 uart-con1
+connector Connect sysbus.mmuart2 uart_hub
+
+# ---------------- Machine 2 ----------------
+mach create $name2
+include $ORIGIN/board.resc
+machine StartGdbServer 1235 true "rv64gc_zicsr_zifencei"   # The U54s (the E51 is rv64imac)
+
+emulation CreateServerSocketTerminal 3334 "uart-con2" false
+connector Connect sysbus.mmuart1 uart-con2
+connector Connect sysbus.mmuart2 uart_hub
+
+# Readiness marker used by emulation/run.sh
+echo "MOS_RENODE_READY"

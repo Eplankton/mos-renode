@@ -5,6 +5,22 @@ using "platforms/cpus/riscv_virt.repl"
 cpu:
     cpuType: "rv32imac_zicsr_zifencei"
 
+// Second hart for SMP builds (MOS_NCPU=2); single-core firmware parks it
+cpu1: CPU.RiscV32 @ sysbus
+    cpuType: "rv32imac_zicsr_zifencei"
+    privilegedArchitecture: PrivilegedArchitecture.Priv1_10
+    timeProvider: clint
+    hartId: 1
+
+// Machine software/timer interrupt of hart 1, and its PLIC context
+clint:
+    numberOfTargets: 2
+    [2,3] -> cpu1@[3,7]
+
+plic:
+    numberOfContexts: 2
+    1 -> cpu1@11
+
 // Second UART for the M1/M2 hub
 uart1: UART.NS16550 @ sysbus 0x10001000
     IRQ -> plic@4

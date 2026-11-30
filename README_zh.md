@@ -42,14 +42,14 @@
 - ### 构建
   ```bash
   ./build.sh                  # 菜单选择板卡
-  ./build.sh stm32f4-disco    # stm32h7-disco / riscv32-virt / all / clean
+  ./build.sh stm32f4-disco    # stm32h7-disco / riscv32-virt / s32k388 / mpfs-icicle / all / clean
   ```
   - 产物位于 `build/<board>`
 
 - ### Renode 仿真
   - 安装 **[Renode](https://github.com/renode/renode?tab=readme-ov-file#installation)**
-  - **快速演示**：`./emulation/run.sh`，按提示选择板卡和模式
-  - **自测**：`./emulation/self_test.sh`（3 块板 × 6 种调度策略）
+  - **快速演示**：`./emulation/run.sh`，先选 Demo / Debug；Demo 可选单机或双机，双机的 M1、M2 可以是不同板卡
+  - **自测**：`./emulation/self_test.sh`（4 块板 × 6 种调度策略）
   - **单机**：`renode --console examples/boards/<board>/renode/debug.resc`
     - Shell：`TCP localhost:3333`
     - GDB：`localhost:1234`
@@ -121,7 +121,7 @@ core
 │   ├── cpu.hpp           // 移植接口
 │   ├── cpu_isr.hpp       // 异常入口
 │   ├── cortex_m/         // Cortex-M4/M7
-│   └── riscv32/          // RV32
+│   └── riscv/            // RV32 / RV64
 │
 ├── 📁 kernel             // 内核层
 │   ├── macro.hpp         // 常量
@@ -133,6 +133,7 @@ core
 │   ├── task.hpp          // 任务控制
 │   ├── policy.hpp        // 调度策略
 │   ├── scheduler.hpp     // 调度器
+│   ├── smp.hpp           // 多核与内核锁
 │   ├── sync.hpp          // 同步原语
 │   ├── ipc.hpp           // 进程间通信
 │   ├── async.hpp         // 异步协程
@@ -148,7 +149,7 @@ core
 ## 示例 🍎
 
 每块板一个例程 `examples/boards/<board>/main.cpp`：
-- Shell + LED + M2M + 内核测试，F4、H7、RISC-V32 Virtual 相同
+- Shell + LED + M2M + 内核测试，F4、H7、RISC-V32 Virtual、S32K388、PolarFire SoC 相同
 
 ```cpp
 // examples/boards/stm32f4-disco/main.cpp
@@ -313,6 +314,8 @@ Kernel::Task::create_periodic(
 | PIP unrelated unlock | PP/RM/DM | 无关解锁不撤销提升 |
 | PIP transitive | PP/RM/DM | H 等 M、M 等 L 时 L 继承 H |
 | MsgQueue recheck | 全部 | 空位被抢走时重新等待，不丢消息 |
+| Page reuse | 全部 | 结束的任务切走时立即归还页面，不依赖 idle |
+| Stack overflow check | 全部 | 栈底哨兵被改写后，下次切换时发现并终止该任务 |
 | Async idle | 全部 | 空闲执行器阻塞，低优先级任务照常运行 |
 | Async when_all | 全部 | 子协程并发执行，耗时等于最长者 |
 | Async sema | 全部 | 超时、任务唤醒协程、令牌直接交给等待者 |
@@ -328,8 +331,25 @@ Kernel::Task::create_periodic(
 - EDF 下无截止期的任务排在周期任务之后，时间片轮转
 - `COOP` 没有 tick 抢占，CPU 密集任务需主动 `Task::yield()`
 - `-DMOS_SCHED_DEMO=ON` 构建策略演示
+- 栈溢出检测 `MOS_CONF_STACK_CHECK`（默认开）：任务栈底放一个哨兵字，任务切出时检查。被改写时调用弱钩子 `mos_stack_overflow(tcb)`，钩子返回则终止该任务；没有钩子则打印任务名并停机
 
-## 异步协程 ⚡
+### 多核调度
+
+分区式 SMP：每个任务属于一个核，只在该核上运行，各核调度自己的就绪队列。全部内核状态由一把大内核锁保护（`IrqGuard_t` 关本核中断并持锁），跨核唤醒、抢占、终止通过核间中断通知。
+
+| 板卡 | 核 | 核间中断 | 每核变量 |
+|---|---|---|---|
+| `s32k388` | 4× Cortex-M7，默认 4 核 | MSCM `IRCPnIGR` | DTCM（各核同址私有） |
+| `riscv32-virt` | 2× RV32，默认单核 | CLINT `msip` | 按 `mhartid` 下标的数组 |
+| `mpfs-icicle` | 4× U54（RV64），默认 4 核 | CLINT `msip` | 按核号下标的数组（E51 不参与） |
+
+- 核数：`MOS_NCPU=2 ./build.sh riscv32-virt` 或 `cmake -DMOS_NCPU=N`
+- `Task::create_on(cpu, fn, argv, pri, name)` 在指定核上创建任务，`Task::migrate(tcb, cpu)` 迁移未运行的任务
+- RM/DM/EDF 的准入检查按核计算
+- 代价：每次切换多一次加锁，s32k388 上一次 yield 往返从 88 条指令增加到 112 条
+- 自测：`./emulation/self_test.sh s32k388`、`./emulation/self_test.sh mpfs-icicle`、`./emulation/self_test.sh riscv32-virt --ncpu 2`
+
+### 协程
 
 `core/kernel/async.hpp`，基于 C++20 无栈协程。执行器 `Executor_t` 是一个普通任务，没有就绪协程时阻塞；可以建多个执行器，按优先级把协程分到不同任务上。
 
@@ -389,18 +409,18 @@ auto [imu, baro] = co_await Async::when_all(read_imu(), read_baro());
 
 内核只通过 `MOS::Arch` 接口访问 CPU，约定见 [core/arch/cpu.hpp](core/arch/cpu.hpp)，缺少任何一项会编译报错：
 
-| 接口 | Cortex-M | RV32（RISC-V32 Virtual） |
+| 接口 | Cortex-M | RISC-V（RV32 / RV64） |
 |---|---|---|
 | `irq_save/irq_restore/irq_enabled` | PRIMASK | `mstatus.MIE` |
 | `request_switch()` | 挂起 PendSV | 写 CLINT `msip`（软件中断） |
 | `start_first()` | `svc 0` | 从任务帧 `mret` |
-| `init_stack()` | 硬件栈帧 + R4–R11 (+EXC_RETURN) | 32 字帧：`mepc`/`ra`/`a0`/`mstatus` |
+| `init_stack()` | 硬件栈帧 + R4–R11 (+EXC_RETURN) | 32 个 XLEN 字的帧：`mepc`/`ra`/`a0`/`mstatus` |
 | 系统 tick | SysTick → `Scheduler::tick()` | CLINT `mtimecmp`（频率由板卡设定，余数累加保证平均 1 kHz） |
 | `idle_wait()` | `wfi` | `wfi` |
 
 - 每个移植提供 `port.hpp`（原语）和 `port_isr.hpp`（异常入口与上下文切换）
 - 新增架构：实现 `core/arch/<arch>/`，在 `cpu.hpp`/`cpu_isr.hpp` 中加分支，再按 [examples/README.md](examples/README.md) 添加板卡
-- RV32：所有 trap 共用一个入口；外部中断经 PLIC 分发到 `mos_external_irq()`
+- RISC-V：所有 trap 共用一个入口；外部中断经 PLIC 分发到 `mos_external_irq()`。寄存器宽度跟随编译器（`__riscv_xlen`）；板卡可设 `MOS_RISCV_HART_BASE`（核 0 对应的 hart）和 PLIC context 映射（`MOS_RISCV_PLIC_CTX_STRIDE/BASE`），PolarFire 上 MOS 跑在 U54 上、E51 停机
 
 ## 里程碑 📜
 
@@ -416,6 +436,9 @@ auto [imu, baro] = co_await Async::when_all(read_imu(), read_baro());
 > - 架构层重构为 `MOS::Arch` 接口
 > - 支持 `STM32H747I-DISCO (Cortex-M7)`
 > - 移植到 RISC-V：Renode 的 `RISC-V32 Virtual (RV32IMAC)`
+> - 支持 RV64：`PolarFire SoC Icicle Kit`（U54）
+> - 支持多核（分区 SMP）：`NXP S32K388 (4× Cortex-M7)`、`PolarFire SoC (4× U54)`、`RISC-V32 Virtual` 双 hart
+> - 新增栈溢出检测（栈底哨兵）
 > - 板卡目录 `examples/boards/<board>/`，脚本自动发现板卡
 > - 新增 `emulation/self_test.sh` 自测
 > - 新增 Thread-Metric、RTOS-Benchmark 基准与 FreeRTOS 对比

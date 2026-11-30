@@ -1,0 +1,5 @@
+# Make the current machine M1: the firmware samples this input once at
+# boot to pick its machine id. Included after board.resc by
+# multi_mach.resc and by emulation/run.sh (mixed-board pairs).
+
+gpioPortA.UserButton Press

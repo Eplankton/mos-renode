@@ -3,6 +3,9 @@
 
 #include "kernel.hpp"
 #include "async_tests.hpp"
+#if (MOS_CONF_NCPU > 1)
+#include "smp_tests.hpp"
+#endif
 #include <cstdint>
 
 namespace MOS::Test
@@ -169,22 +172,24 @@ namespace MOS::Test
 	template <Policy P>
 	inline void deadline_order_test()
 	{
-		static volatile Task::Tick_t stamp[3] = {0};
 		static volatile int order[3]    = {0};
 		static volatile int seq         = 0;
 		static Task::TcbPtr_t tcbs[3]   = {nullptr};
 
 		auto job = [](int id) {
-			stamp[id] = Global::os_ticks; // First run: record and exit
-			order[id] = seq + 1;
+			order[id] = seq + 1; // First run: record and exit
 			seq       = seq + 1;
 		};
 
-		// `*_raw` skips the preempt-if-higher check so all three jobs become
-		// READY before any of them runs.
-		tcbs[0] = Task::create_periodic_raw(job, 0, 0, 800_ms, 0, "dlo/800");
-		tcbs[1] = Task::create_periodic_raw(job, 1, 0, 400_ms, 0, "dlo/400");
-		tcbs[2] = Task::create_periodic_raw(job, 2, 0, 200_ms, 0, "dlo/200");
+		// `*_raw` skips the preempt-if-higher check, and the guard keeps a
+		// tick from switching in between, so all three jobs become READY
+		// before any of them runs.
+		{
+			IrqGuard_t guard;
+			tcbs[0] = Task::create_periodic_raw(job, 0, 0, 800_ms, 0, "dlo/800");
+			tcbs[1] = Task::create_periodic_raw(job, 1, 0, 400_ms, 0, "dlo/400");
+			tcbs[2] = Task::create_periodic_raw(job, 2, 0, 200_ms, 0, "dlo/200");
+		}
 
 		const auto end = Global::os_ticks + 500_ms;
 		while ((order[0] == 0 || order[1] == 0 || order[2] == 0) &&
@@ -249,10 +254,10 @@ namespace MOS::Test
 		}
 
 		kprintf(
-		    "[TEST] Periodic T=%ums: n=%d last-dt=%u misses=%u -> %s\n",
+		    "[TEST] Periodic T=%ums: n=%d last-dt=%ums misses=%u -> %s\n",
 		    (int) (PERIOD * 1000 / MOS_CONF_SYSTICK),
 		    n,
-		    (unsigned) (act[JOBS - 1] - act[JOBS - 2]),
+		    (unsigned) ((act[JOBS - 1] - act[JOBS - 2]) * 1000 / MOS_CONF_SYSTICK),
 		    (unsigned) Task::missed_deadlines(),
 		    ok ? "PASS" : "FAIL"
 		);
@@ -491,6 +496,68 @@ namespace MOS::Test
 		);
 	}
 
+	// A task that ends gives its pool page back when it is switched out, not
+	// when the idle task next runs: a busy low-priority task keeps idle away
+	// while twice the pool size of short tasks come and go.
+	inline void page_reuse_test()
+	{
+		constexpr uint32_t ROUNDS = 2 * Macro::POOL_SIZE;
+		static volatile uint32_t ran;
+		static volatile bool stop;
+		ran  = 0;
+		stop = false;
+
+		auto busy  = [] { while (!stop) Task::yield(); }; // Yields for COOP
+		auto child = [] { ran = ran + 1; };
+
+		Task::create(busy, nullptr, 100, "reuse/busy");
+		uint32_t failed = 0;
+		for (uint32_t i = 0; i < ROUNDS; ++i) {
+			if (Task::create(child, nullptr, 5, "reuse/child") == nullptr) failed += 1;
+			Task::delay(2_ms);
+		}
+		stop = true;
+		Task::delay(5_ms);
+
+		const bool ok = failed == 0 && ran == ROUNDS;
+		kprintf(
+		    "[TEST] Page reuse: %u/%u tasks, %u create failures -> %s\n",
+		    ran, ROUNDS, failed, ok ? "PASS" : "FAIL"
+		);
+	}
+
+#if (MOS_CONF_STACK_CHECK == true)
+	// Set by this firmware's stack overflow hook (bottom of this file)
+	inline Task::TcbPtr_t volatile stack_caught = nullptr;
+
+	// Stack check: a task that clobbers the sentinel at its stack bottom, as an
+	// overflow would, is caught at its next switch. The hook returns, so the
+	// kernel kills the task and carries on.
+	inline void stack_check_test()
+	{
+		static volatile uint32_t resumed;
+		resumed      = 0;
+		stack_caught = nullptr;
+
+		auto victim = [] {
+			Task::stack_guard(Task::current()) = 0;
+			while (true) {
+				Task::delay(1_ms);
+				resumed = resumed + 1;
+			}
+		};
+
+		auto tcb = Task::create(victim, nullptr, 10, "stk/victim");
+		Task::delay(20_ms);
+
+		const bool ok = stack_caught == tcb && resumed == 0;
+		kprintf(
+		    "[TEST] Stack overflow check: caught=%d resumed=%u -> %s\n",
+		    stack_caught == tcb, resumed, ok ? "PASS" : "FAIL"
+		);
+	}
+#endif
+
 	// Run the batteries that make sense for the active policy.
 	inline void SchedPolicyTest()
 	{
@@ -512,6 +579,11 @@ namespace MOS::Test
 		}
 
 		msgq_recheck_test();
+		page_reuse_test();
+
+#if (MOS_CONF_STACK_CHECK == true)
+		stack_check_test();
+#endif
 
 		if constexpr (DEFAULT_POLICY == Policy::COOP) {
 			coop_test();
@@ -530,10 +602,22 @@ namespace MOS::Test
 			periodic_timing_test();
 		}
 
+#if (MOS_CONF_NCPU > 1)
+		SmpTests::run();
+#endif
+
 		AsyncTests::run(); // Last: its executor task stays alive afterwards
 
 		kprintf("=== Scheduling policy tests done ===\n");
 	}
 }
+
+#if (MOS_CONF_STACK_CHECK == true)
+// Kernel hook: record the task and return, so the kernel terminates it
+extern "C" void mos_stack_overflow(MOS::DataType::TCB_t* tcb)
+{
+	MOS::Test::stack_caught = tcb;
+}
+#endif
 
 #endif

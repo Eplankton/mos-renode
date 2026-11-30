@@ -43,6 +43,7 @@ Usage:
 
 Environment (optional):
   MOS_SCHED_POLICY=RR|PP|RM|DM|EDF|COOP
+  MOS_NCPU=N                    cores to run (SMP boards; default: the board's)
   MOS_SCHED_DEMO=ON             build the periodic scheduling demo
   MOS_ASYNC_DEMO=ON             build the async (coroutine) demo
   MOS_THREAD_METRIC=ON          build the Thread-Metric benchmark firmware
@@ -85,6 +86,7 @@ build_board() {
     cmake -S . -B "$build_dir" \
         -DMOS_BOARD="$board" \
         -DMOS_SCHED_POLICY="${MOS_SCHED_POLICY:-}" \
+        -DMOS_NCPU="${MOS_NCPU:-}" \
         -DMOS_SCHED_DEMO="${MOS_SCHED_DEMO:-OFF}" \
         -DMOS_ASYNC_DEMO="${MOS_ASYNC_DEMO:-OFF}" \
         -DMOS_THREAD_METRIC="${MOS_THREAD_METRIC:-OFF}" \

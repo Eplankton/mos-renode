@@ -1,0 +1,20 @@
+:name: PolarFire SoC Icicle Kit
+:description: MOS RTOS on the U54s of Renode's PolarFire SoC Icicle Kit (RV64)
+
+# Run from the repository root:
+#   renode --console examples/boards/mpfs-icicle/renode/debug.resc
+# Then connect riscv-none-elf-gdb to localhost:1234.
+$name?="MPFS-ICICLE"
+$bin_path?=$CWD/build/mpfs-icicle/mpfs-icicle.elf
+
+mach create $name
+include $ORIGIN/board.resc
+
+machine StartGdbServer 1234 true "rv64gc_zicsr_zifencei"   # The U54s (the E51 is rv64imac)
+
+# Shell UART (MMUART1) -> TCP 3333
+emulation CreateServerSocketTerminal 3333 "uart-con" false
+connector Connect sysbus.mmuart1 uart-con
+
+# Readiness marker used by emulation/run.sh
+echo "MOS_RENODE_READY"

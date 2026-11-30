@@ -9,9 +9,13 @@
 #   ./emulation/self_test.sh                           all boards, all policies
 #   ./emulation/self_test.sh riscv32-virt              one board
 #   ./emulation/self_test.sh --policies PP,EDF
+#   ./emulation/self_test.sh s32k388 --ncpu 4           SMP: cores to run
 #   ./emulation/self_test.sh --no-build
 #
-# Builds go to build/self_test/<board>/<policy>/, logs next to them.
+# Without --ncpu, each board runs the core counts in BOARD_SELFTEST_NCPU
+# (board.env), or just its default.
+#
+# Builds go to build/self_test/<board>/<policy>[-<n>cpu]/, logs next to them.
 # ==============================================================================
 
 set -euo pipefail
@@ -25,6 +29,7 @@ ALL_POLICIES=(RR PP RM DM EDF COOP)
 BOARDS=()
 POLICIES=("${ALL_POLICIES[@]}")
 DO_BUILD=1
+NCPU=""
 TIMEOUT=90
 DONE_MARKER="Scheduling policy tests done"
 
@@ -42,6 +47,7 @@ while (($#)); do
     case "$1" in
         --policies) IFS=',' read -r -a POLICIES <<<"${2:?missing policy list}"; shift ;;
         --timeout) TIMEOUT="${2:?missing seconds}"; shift ;;
+        --ncpu) NCPU="${2:?missing core count}"; shift ;;
         --no-build) DO_BUILD=0 ;;
         -h|--help) usage; exit 0 ;;
         *)
@@ -59,8 +65,8 @@ done
 command -v renode >/dev/null || { echo "[error] renode not found in PATH" >&2; exit 1; }
 
 run_one() {
-    local board="$1" policy="$2"
-    local dir="$ROOT/build/self_test/$board/$policy"
+    local board="$1" policy="$2" ncpu="$3"
+    local dir="$ROOT/build/self_test/$board/$policy${ncpu:+-${ncpu}cpu}"
     local elf="$dir/$board.elf" log="$dir/uart.log"
 
     mos_load_board "$board"
@@ -69,7 +75,7 @@ run_one() {
     if ((DO_BUILD)); then
         cmake -S "$ROOT" -B "$dir" -DMOS_BOARD="$board" \
             -DMOS_SCHED_POLICY="$policy" -DMOS_SCHED_DEMO=OFF -DMOS_ASYNC_DEMO=OFF \
-            -DMOS_THREAD_METRIC=OFF -DMOS_RTOS_BENCHMARK=OFF >/dev/null
+            -DMOS_THREAD_METRIC=OFF -DMOS_RTOS_BENCHMARK=OFF -DMOS_NCPU="$ncpu" >/dev/null
         cmake --build "$dir" --target "$board.elf" -j"$(nproc)" >"$dir/build.log" 2>&1 || {
             echo "  build failed, see $dir/build.log"
             return 1
@@ -92,9 +98,19 @@ run_one() {
 
 failed=()
 for board in "${BOARDS[@]}"; do
-    for policy in "${POLICIES[@]}"; do
-        echo "== $board / $policy"
-        run_one "$board" "$policy" || failed+=("$board/$policy")
+    mos_load_board "$board"
+    if [[ -n "$NCPU" ]]; then
+        counts=("$NCPU")
+    elif [[ -n "$BOARD_SELFTEST_NCPU" ]]; then
+        read -r -a counts <<<"$BOARD_SELFTEST_NCPU"
+    else
+        counts=("")
+    fi
+    for ncpu in "${counts[@]}"; do
+        for policy in "${POLICIES[@]}"; do
+            echo "== $board / $policy${ncpu:+ / $ncpu cores}"
+            run_one "$board" "$policy" "$ncpu" || failed+=("$board/$policy${ncpu:+/${ncpu}cpu}")
+        done
     done
 done
 

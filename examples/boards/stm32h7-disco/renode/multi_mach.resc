@@ -10,7 +10,7 @@ emulation CreateUARTHub "uart_hub"
 # ---------------- Machine 1 ----------------
 mach create "M1"
 include $ORIGIN/board.resc
-gpioPortA.UserButton Press
+include $ORIGIN/m1.resc
 machine StartGdbServer 1234
 
 emulation CreateServerSocketTerminal 3333 "uart-con1" false

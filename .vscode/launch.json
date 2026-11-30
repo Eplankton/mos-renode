@@ -44,6 +44,27 @@
             ]
         },
         {
+            "name": "Cortex Debug (S32K388)",
+            "cwd": "${workspaceRoot}",
+            "executable": "${workspaceRoot}/build/s32k388/s32k388.elf",
+            "request": "launch",
+            "type": "cortex-debug",
+            "servertype": "external",
+            "gdbTarget": "localhost:1234",
+            "gdbPath": "arm-none-eabi-gdb",
+            "preLaunchTask": "Run Renode (S32K388)",
+            "postDebugTask": "Close Renode",
+            "runToEntryPoint": "main",
+            "loadFiles": [
+                "${workspaceRoot}/build/s32k388/s32k388.elf"
+            ],
+            "symbolFiles": [
+                {
+                    "file": "${workspaceRoot}/build/s32k388/s32k388.elf"
+                }
+            ]
+        },
+        {
             "name": "RISC-V Debug (RISC-V32 Virtual)",
             "cwd": "${workspaceRoot}",
             "executable": "${workspaceRoot}/build/riscv32-virt/riscv32-virt.elf",
@@ -61,6 +82,27 @@
             "symbolFiles": [
                 {
                     "file": "${workspaceRoot}/build/riscv32-virt/riscv32-virt.elf"
+                }
+            ]
+        },
+        {
+            "name": "RISC-V Debug (PolarFire SoC)",
+            "cwd": "${workspaceRoot}",
+            "executable": "${workspaceRoot}/build/mpfs-icicle/mpfs-icicle.elf",
+            "request": "launch",
+            "type": "cortex-debug",
+            "servertype": "external",
+            "gdbTarget": "localhost:1234",
+            "gdbPath": "${workspaceRoot}/emulation/riscv-gdb.sh",
+            "preLaunchTask": "Run Renode (PolarFire SoC)",
+            "postDebugTask": "Close Renode",
+            "runToEntryPoint": "main",
+            "loadFiles": [
+                "${workspaceRoot}/build/mpfs-icicle/mpfs-icicle.elf"
+            ],
+            "symbolFiles": [
+                {
+                    "file": "${workspaceRoot}/build/mpfs-icicle/mpfs-icicle.elf"
                 }
             ]
         }

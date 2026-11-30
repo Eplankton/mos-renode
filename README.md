@@ -42,14 +42,14 @@
 - ### Build
   ```bash
   ./build.sh                  # board menu
-  ./build.sh stm32f4-disco    # stm32h7-disco / riscv32-virt / all / clean
+  ./build.sh stm32f4-disco    # stm32h7-disco / riscv32-virt / s32k388 / mpfs-icicle / all / clean
   ```
   - Artifacts in `build/<board>`
 
 - ### Renode emulation
   - Install **[Renode](https://github.com/renode/renode?tab=readme-ov-file#installation)**
-  - **Quick demo**: `./emulation/run.sh`, then pick a board and a mode
-  - **Self-test**: `./emulation/self_test.sh` (3 boards x 6 policies)
+  - **Quick demo**: `./emulation/run.sh`, pick Demo or Debug; Demo runs one machine or two, and M1/M2 may be different boards
+  - **Self-test**: `./emulation/self_test.sh` (4 boards x 6 policies)
   - **Single machine**: `renode --console examples/boards/<board>/renode/debug.resc`
     - Shell: `TCP localhost:3333`
     - GDB: `localhost:1234`
@@ -121,7 +121,7 @@ core
 │   ├── cpu.hpp           // Port contract
 │   ├── cpu_isr.hpp       // Exception entry
 │   ├── cortex_m/         // Cortex-M4/M7
-│   └── riscv32/          // RV32
+│   └── riscv/            // RV32 / RV64
 │
 ├── 📁 kernel             // Kernel layer
 │   ├── macro.hpp         // Constants
@@ -133,6 +133,7 @@ core
 │   ├── task.hpp          // Task management
 │   ├── policy.hpp        // Scheduling policies
 │   ├── scheduler.hpp     // Scheduler
+│   ├── smp.hpp           // Multi-core, kernel lock
 │   ├── sync.hpp          // Synchronization primitives
 │   ├── ipc.hpp           // Inter-process communication
 │   ├── async.hpp         // Async coroutines
@@ -148,7 +149,7 @@ core
 ## Example 🍎
 
 One example per board, `examples/boards/<board>/main.cpp`:
-- Shell + LED + M2M + kernel tests, the same on F4, H7 and RISC-V32 Virtual
+- Shell + LED + M2M + kernel tests, the same on F4, H7, RISC-V32 Virtual, S32K388 and PolarFire SoC
 
 ```cpp
 // examples/boards/stm32f4-disco/main.cpp
@@ -313,6 +314,8 @@ Kernel::Task::create_periodic(
 | PIP unrelated unlock | PP/RM/DM | An unrelated unlock keeps the boost |
 | PIP transitive | PP/RM/DM | H waits on M, M on L: L inherits H |
 | MsgQueue recheck | all | Re-waits when the slot is taken, no lost message |
+| Page reuse | all | A finished task returns its page when switched out, without waiting for idle |
+| Stack overflow check | all | A clobbered stack sentinel is caught at the next switch; the task is killed |
 | Async idle | all | An idle executor blocks; lower-priority tasks keep running |
 | Async when_all | all | Children run concurrently; the wait is the longest child |
 | Async sema | all | Timeout, task wakes a coroutine, token goes to the waiter |
@@ -328,8 +331,25 @@ Kernel::Task::create_periodic(
 - Under EDF, tasks without a deadline run after periodic ones, round-robin
 - `COOP` has no tick preemption; CPU-bound tasks must call `Task::yield()`
 - `-DMOS_SCHED_DEMO=ON` builds the policy demo
+- Stack overflow check `MOS_CONF_STACK_CHECK` (on by default): a sentinel word at the bottom of each task stack, checked when the task is switched out. If it was overwritten, the weak hook `mos_stack_overflow(tcb)` is called and the task is killed when it returns; without a hook the task name is printed and the core stops
 
-## Async Coroutines ⚡
+### Multi-core
+
+Partitioned SMP: every task belongs to one core and only runs there; each core schedules its own ready list. All kernel state is guarded by one big kernel lock (`IrqGuard_t` masks the local interrupts and takes it); cross-core wake-ups, preemption and kills are signalled with inter-core interrupts.
+
+| Board | Cores | Inter-core interrupt | Per-core variables |
+|---|---|---|---|
+| `s32k388` | 4x Cortex-M7, 4 by default | MSCM `IRCPnIGR` | DTCM (private, same address on every core) |
+| `riscv32-virt` | 2x RV32, 1 by default | CLINT `msip` | Arrays indexed by `mhartid` |
+| `mpfs-icicle` | 4x U54 (RV64), 4 by default | CLINT `msip` | Arrays indexed by core number (the E51 stays out) |
+
+- Core count: `MOS_NCPU=2 ./build.sh riscv32-virt` or `cmake -DMOS_NCPU=N`
+- `Task::create_on(cpu, fn, argv, pri, name)` creates a task on a given core, `Task::migrate(tcb, cpu)` moves one that is not running
+- RM/DM/EDF admission control is per core
+- Cost: one lock per switch; on s32k388 a yield round trip grows from 88 to 112 instructions
+- Self-test: `./emulation/self_test.sh s32k388`, `./emulation/self_test.sh mpfs-icicle`, `./emulation/self_test.sh riscv32-virt --ncpu 2`
+
+### Coroutines
 
 `core/kernel/async.hpp`, built on C++20 stackless coroutines. An executor `Executor_t` is an ordinary task that blocks while no coroutine is ready; several executors spread coroutines over tasks of different priority.
 
@@ -389,18 +409,18 @@ auto [imu, baro] = co_await Async::when_all(read_imu(), read_baro());
 
 The kernel reaches the CPU only through `MOS::Arch`, defined in [core/arch/cpu.hpp](core/arch/cpu.hpp); a port missing any of it fails to compile:
 
-| Function | Cortex-M | RV32 (RISC-V32 Virtual) |
+| Function | Cortex-M | RISC-V (RV32 / RV64) |
 |---|---|---|
 | `irq_save/irq_restore/irq_enabled` | PRIMASK | `mstatus.MIE` |
 | `request_switch()` | pend PendSV | write CLINT `msip` (software interrupt) |
 | `start_first()` | `svc 0` | `mret` from the task frame |
-| `init_stack()` | hardware frame + R4–R11 (+EXC_RETURN) | 32-word frame: `mepc`/`ra`/`a0`/`mstatus` |
+| `init_stack()` | hardware frame + R4–R11 (+EXC_RETURN) | frame of 32 XLEN words: `mepc`/`ra`/`a0`/`mstatus` |
 | System tick | SysTick → `Scheduler::tick()` | CLINT `mtimecmp` (rate set by the board, remainder carried for an exact 1 kHz average) |
 | `idle_wait()` | `wfi` | `wfi` |
 
 - Each port provides `port.hpp` (primitives) and `port_isr.hpp` (exception entry, context switch)
 - New architecture: implement `core/arch/<arch>/`, add a branch to `cpu.hpp`/`cpu_isr.hpp`, then add a board per [examples/README.md](examples/README.md)
-- RV32: one entry for all traps; external interrupts go through the PLIC to `mos_external_irq()`
+- RISC-V: one entry for all traps; external interrupts go through the PLIC to `mos_external_irq()`. The register width follows the compiler (`__riscv_xlen`); a board can set `MOS_RISCV_HART_BASE` (the hart of core 0) and the PLIC context mapping (`MOS_RISCV_PLIC_CTX_STRIDE/BASE`). On PolarFire MOS runs on the U54s and the E51 stays parked
 
 ## Milestone 🧾
 
@@ -416,6 +436,9 @@ The kernel reaches the CPU only through `MOS::Arch`, defined in [core/arch/cpu.h
 > - Architecture layer refactored into the `MOS::Arch` contract
 > - Added `STM32H747I-DISCO (Cortex-M7)`
 > - Ported to RISC-V: Renode's `RISC-V32 Virtual (RV32IMAC)`
+> - RV64: `PolarFire SoC Icicle Kit` (U54)
+> - Multi-core (partitioned SMP): `NXP S32K388 (4x Cortex-M7)`, `PolarFire SoC (4x U54)`, `RISC-V32 Virtual` with two harts
+> - Stack overflow check (sentinel at the stack bottom)
 > - Board directories `examples/boards/<board>/`, discovered by the scripts
 > - Added the `emulation/self_test.sh` self-test
 > - Added Thread-Metric, RTOS-Benchmark and the FreeRTOS comparison

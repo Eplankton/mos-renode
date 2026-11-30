@@ -30,6 +30,7 @@ mos_load_board() {
     BOARD_RESC_DIR="$BOARD_DIR/renode"
     BOARD_ELF="$MOS_ROOT/build/$board/$board.elf"
     BOARD_TITLE="" BOARD_GDB="" BOARD_SHELL_UART="" BOARD_RB_TIMER_HZ="" BOARD_FREERTOS=""
+    BOARD_SELFTEST_NCPU="" BOARD_HUB_UART="" BOARD_GDB_SERVER_ARGS=""
     # shellcheck disable=SC1090
     source "$BOARD_DIR/board.env"
 }
@@ -59,6 +60,28 @@ $BOARD_SHELL_UART CreateFileBackend @$log true
 RESC
 }
 
+# Renode commands for one machine of a demo or debug session: the loaded
+# board running `elf` as machine `name`, its GDB server on `gdb_port` and its
+# shell UART on TCP `uart_port`. With `role` = M1 it also applies the board's
+# M1 id setting; with a non-empty `role` its hub UART joins "uart_hub" (the
+# caller creates the hub). Print to stdout.
+mos_machine_session() {
+    local name="$1" elf="$2" gdb_port="$3" uart_port="$4" role="${5:-}"
+    cat <<RESC
+mach create "$name"
+\$bin_path=@$elf
+include @$BOARD_RESC_DIR/board.resc
+RESC
+    [[ "$role" == M1 ]] && echo "include @$BOARD_RESC_DIR/m1.resc"
+    cat <<RESC
+machine StartGdbServer $gdb_port $BOARD_GDB_SERVER_ARGS
+emulation CreateServerSocketTerminal $uart_port "uart-$name" false
+connector Connect $BOARD_SHELL_UART "uart-$name"
+RESC
+    [[ -n "$role" ]] && echo "connector Connect $BOARD_HUB_UART uart_hub"
+    return 0
+}
+
 # Run a Renode script headless until `marker` appears in `watch` (a file
 # the machine writes), Renode exits, or `timeout` seconds pass. Renode's own
 # output goes to `renode_log`. Returns 0 if the marker was seen.
@@ -83,6 +106,9 @@ mos_renode_headless() {
     echo quit >&3 2>/dev/null || true
     for _ in {1..30}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
     kill "$pid" 2>/dev/null || true
+    # A wedged emulation can ignore both `quit` and SIGTERM
+    for _ in {1..30}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    kill -9 "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
     exec 3>&-
     rm -f "$fifo"
